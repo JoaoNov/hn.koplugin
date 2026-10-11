@@ -8,14 +8,19 @@ Research notes feeding the design step. Collected 2026-10-11.
 
 ## 0. Status
 
-| Topic | Status |
+> **The decisions now live in [design.md](design.md) §1.** This table records the recommendations made during research. Several were later changed by explicit choices:
+> - comments come from **Algolia**, ordered with Firebase `kids`, and the digest notes how many are missing (design D5);
+> - story details come from Firebase items, not an Algolia batch search (D4);
+> - articles get links only (D6).
+
+| Topic | Recommendation at research time |
 |---|---|
 | Feasibility | Feasible. A read-only client is moderate work, about 1–1.5k lines of Lua (the size of `kagi-news.koplugin`). |
-| Scope v1 | Recommended: **read-only**. No login, voting or replying (§2.4). |
-| Story lists | Recommended: Firebase for the IDs in rank order, plus one Algolia search for the story details (§2.2). |
-| Comment threads | Recommended: parse the **HN item page HTML**, falling back to walking the Firebase tree. Do **not** rely on Algolia alone (§2.3). |
-| Reader mode | Open. No free extractor gives clean output on every site (§4). |
-| Instapaper | **Decided: QR-code handoff** to `instapaper.com/hello2?url=…` (§5.4). |
+| Scope v1 | **Read-only.** No login, voting or replying (§2.4). Adopted as design D2. |
+| Story lists | Firebase for the IDs in rank order, plus one Algolia search for the story details (§2.2). *Changed: see design D3–D4.* |
+| Comment threads | Parse the HN item page HTML, falling back to walking the Firebase tree (§2.3). *Changed: see design D5.* |
+| Reader mode | No free extractor gives clean output on every site (§4). *Decided: links only, design D6.* |
+| Instapaper | **QR-code handoff** to `instapaper.com/hello2?url=…` (§5.4). Adopted as a plain link in the digest, design D6. |
 
 ## 1. Prior art
 
