@@ -210,7 +210,7 @@ function HackerNews:buildDigest()
         return
     end
 
-    self.library:prune(feed.name, self:getSetting("keep"))
+    self.library:prune(self:getSetting("keep"))
     if FileManager.instance then
         FileManager.instance:onRefresh() -- show the new list if the browser is on this folder
     end

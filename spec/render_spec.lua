@@ -40,6 +40,7 @@ describe("render.digest", function()
         assert.equal("hn-top-20261011T2100", book.identifier)
         assert.equal("2026-10-11", book.date)
         assert.truthy(book.css:find(".d6 { margin-left: 4.8em;", 1, true))
+        assert.truthy(book.css:find(".t, .m, .h, .links, .note { text-indent: 0; }", 1, true))
     end)
 
     it("makes a front page, then a page per story in order", function()

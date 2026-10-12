@@ -170,6 +170,7 @@ end
 local CSS = { [[
 h1.title { font-size: 1.3em; margin: 0 0 0.3em 0; }
 p { margin: 0.3em 0; }
+.t, .m, .h, .links, .note { text-indent: 0; }
 .m, .h { font-size: 0.85em; }
 .links { font-size: 0.9em; }
 .note { font-size: 0.9em; font-style: italic; }

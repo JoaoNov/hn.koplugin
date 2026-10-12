@@ -78,38 +78,47 @@ describe("library", function()
     end)
 
     describe("list and latest", function()
-        it("find a feed's digests, newest first", function()
+        it("find the digests, newest first, of one feed or of all", function()
             add("HN Top 2026-10-11 0900.epub", "HN Top 2026-10-11 2100.epub", "HN Top 2026-10-09 2300.epub",
-                "HN Best 2026-10-12 0100.epub", "HN Top 2026-10-12 0100.epub.part", "HN Top notes.epub", "other.epub")
+                "HN Best 2026-10-12 0100.epub", "HN Show 2026-10-11 0900.epub",
+                "HN Top 2026-10-12 0100.epub.part", "HN Top notes.epub", "other.epub")
             assert.same({
                 dir .. "/HN Top 2026-10-11 2100.epub",
                 dir .. "/HN Top 2026-10-11 0900.epub",
                 dir .. "/HN Top 2026-10-09 2300.epub",
             }, lib:list("Top"))
+            assert.same({ -- by fetch time, whatever the feed
+                dir .. "/HN Best 2026-10-12 0100.epub",
+                dir .. "/HN Top 2026-10-11 2100.epub",
+                dir .. "/HN Top 2026-10-11 0900.epub",
+                dir .. "/HN Show 2026-10-11 0900.epub",
+                dir .. "/HN Top 2026-10-09 2300.epub",
+            }, lib:list())
             assert.equal(dir .. "/HN Top 2026-10-11 2100.epub", lib:latest("Top"))
             assert.equal(dir .. "/HN Best 2026-10-12 0100.epub", lib:latest("Best"))
-            assert.is_nil(lib:latest("Show"))
+            assert.is_nil(lib:latest("Ask"))
         end)
 
         it("find nothing before the folder exists", function()
-            assert.same({}, lib:list("Top"))
+            assert.same({}, lib:list())
             assert.is_nil(lib:latest("Top"))
         end)
     end)
 
     describe("prune", function()
-        it("deletes all but the newest digests of the feed", function()
-            add("HN Top 2026-10-11 0900.epub", "HN Top 2026-10-11 2100.epub", "HN Top 2026-10-09 2300.epub",
-                "HN Top 2026-10-08 2300.epub", "HN Best 2026-10-01 0100.epub", "other.epub")
-            lib:prune("Top", 2)
-            assert.same({ "HN Top 2026-10-09 2300.epub", "HN Top 2026-10-08 2300.epub" }, deleted)
-            assert.same({ "HN Best 2026-10-01 0100.epub", "HN Top 2026-10-11 0900.epub",
-                "HN Top 2026-10-11 2100.epub", "other.epub" }, helpers.list_dir(dir))
+        it("deletes all but the newest digests, whatever their feed", function()
+            add("HN Top 2026-10-11 0900.epub", "HN Best 2026-10-11 2100.epub", "HN Top 2026-10-09 2300.epub",
+                "HN Ask 2026-10-08 2300.epub", "HN Top 2026-10-12 0100.epub", "other.epub")
+            lib:prune(2)
+            assert.same({ "HN Top 2026-10-11 0900.epub", "HN Top 2026-10-09 2300.epub",
+                "HN Ask 2026-10-08 2300.epub" }, deleted)
+            assert.same({ "HN Best 2026-10-11 2100.epub", "HN Top 2026-10-12 0100.epub", "other.epub" },
+                helpers.list_dir(dir))
         end)
 
         it("does nothing when there are no more than `keep`", function()
-            add("HN Top 2026-10-11 0900.epub")
-            lib:prune("Top", 1)
+            add("HN Top 2026-10-11 0900.epub", "HN Ask 2026-10-11 0800.epub")
+            lib:prune(2)
             assert.same({}, deleted)
         end)
     end)

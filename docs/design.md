@@ -9,7 +9,7 @@ Agreed design, 2026-10-11; updated to match the implementation, 2026-10-12. Buil
   - Run inside KOReader: nightly v2026.07.2-238 (Linux x86_64) under Xvfb, against the live APIs through a local relay (§8). The full flow works there. §10 lists what that run covered.
   - Output fidelity: built from the same recorded responses, the Lua digest matches `tools/build_digest.py`'s after XML normalization. The one difference is a prototype bug: it adds spaces around inline tags in TOC excerpts.
 - **Not verified:** anything on an e-ink device (§10).
-- **Waiting on:** the user's device check (§10) and answers to §11 and §12.
+- **Waiting on:** the user's device check (§10) and a decision on §12.1.
 
 **Principles**
 - Simplicity, robustness and clean architecture.
@@ -28,7 +28,7 @@ Agreed design, 2026-10-11; updated to match the implementation, 2026-10-12. Buil
 | D5 | **Comments:** Algolia `items/<id>`, one request per story. Top-level comments ordered by Firebase `kids`; replies in Algolia's order (posting order). | One request per thread. Algolia's gaps aren't hidden: the digest states how many comments are missing (§4.1). |
 | D6 | **Article:** links only, to the article, the HN thread and "Save to Instapaper" (`instapaper.com/hello2?url=…`). QR codes come from KOReader's own link popup. | No extraction service, no key, no plugin code (research §4, §5.4). See §12.1 for a limitation found in implementation. |
 | D7 | **One feed per digest**, chosen in settings: Top (default), Best, New, Ask, Show. | Each file stays a manageable size. |
-| D8 | **Every refresh writes a new dated file; keep the newest N per feed.** | Reading position and highlights in older digests survive. |
+| D8 | **Every refresh writes a new dated file; keep the newest N digests, across all feeds, by fetch time.** | Reading position and highlights in older digests survive; one simple limit on what accumulates. |
 | D9 | **Requests run one at a time, each in a cancellable background process** (`Trapper:dismissableRunInSubprocess`), with progress shown between requests. All file writing happens in the main process. | Uses only APIs that are in stable KOReader. The UI stays responsive and a cancel takes effect immediately. A cancel kills the background process with no chance to clean up, so it must never be the one writing files. |
 | D10 | **When done, ask "Open now?"** | Never yanks the user out of a book they're reading. |
 | D11 | **Table of contents:** level 1 = stories with HN stats, level 2 = top-level comments. | Jump list per story; "next chapter" can step through stories or comments. |
@@ -41,7 +41,7 @@ Agreed design, 2026-10-11; updated to match the implementation, 2026-10-12. Buil
 
 - **Refresh: HN Top.** The label shows the selected feed.
 - **Open latest.** Opens the newest digest of the selected feed; greyed out when there is none.
-- **Settings:** Feed (Top · Best · New · Ask · Show) · Stories per digest (30; 1–100) · Digests to keep (5; 1–20).
+- **Settings:** Feed (Top · Best · New · Ask · Show) · Stories per digest (30; 1–100) · Digests to keep (10, across all feeds; 1–20).
 
 The menu is available both in the file browser and in the reader.
 
@@ -132,7 +132,7 @@ hackernews/entities.lua    HTML 4.01 named character references (generated data)
 | `sanitize` | `fragment(html)` → XHTML · `plain(html)` → text · `escape(text)` → XML text · `http_url(url)` → URL or `nil` |
 | `render` | `digest{feed, fetched_at, stories}` → book `{title, identifier, date, pages = {{href, xhtml}}, toc = {{label, href, children}}, css}` |
 | `epub` | `write(new_zip_writer, path, book)` → `true`, or `nil, err` |
-| `library` | `new{dir, fs, delete_file}` · `:save(feed_name, time, write)` → path, or `nil, err` · `:list(feed_name)` · `:latest(feed_name)` · `:prune(feed_name, keep)` |
+| `library` | `new{dir, fs, delete_file}` · `:save(feed_name, time, write)` → path, or `nil, err` · `:list([feed_name])` → paths, newest first · `:latest(feed_name)` · `:prune(keep)` |
 | `digest` | `build{source, library, new_zip_writer, feed, count, fetched_at, progress}` → `{path, story_count, requested_count}`, or `nil, err` · `CANCELLED` (the error a cancelled `fetch` returns) |
 
 **Data model:**
@@ -148,7 +148,7 @@ hackernews/entities.lua    HTML 4.01 named character references (generated data)
    - `model.story(item, thread, thread_failed)`.
 3. If no story loaded, abort.
 4. `render.digest`, then `library:save`: removes leftover `*.part` files, has `epub.write` write `<name>.part`, then renames it.
-5. Back in `main.lua`: `library:prune`, which never deletes the open document (§6), then "Open now?".
+5. Back in `main.lua`: `library:prune` keeps the newest N digests of any feed, never deleting the open document (§6); then "Open now?".
 
 This is at most `1 + 2N` requests: 61 for 30 stories. Each request uses socketutil's file-download timeouts (15 s per block, 60 s total).
 
@@ -210,7 +210,8 @@ This is at most `1 + 2N` requests: 61 for 30 stories. Each request uses socketut
   - Each reply level is indented 0.8em, with a thin grey left rule; capped at 6 levels, so deeper replies keep the last indent.
   - Each top-level comment starts with a thin grey rule above it.
   - Smaller text for the stats lines and comment headers.
-  - No fonts or text colours, so the user's reader settings win. See §12.2 on indentation.
+  - No first-line indent on structural lines (front-page rows, stats lines, links, notes, comment headers); crengine's default stylesheet would indent them. Comment text keeps the user's paragraph style.
+  - No fonts or text colours, so the user's reader settings win.
 - No images. Measured: 30 stories with about 2,000 comments make a 320 KB EPUB.
 - **epubcheck:** the package is valid except for one error, PKG-005: KOReader's zip writer (libarchive) adds an extra field to the `mimetype` entry. The Wikipedia EPUBs KOReader makes get the same error. crengine ignores it. See §12.3.
 
@@ -220,7 +221,7 @@ This is at most `1 + 2N` requests: 61 for 30 stories. Each request uses socketut
 - **File name:** `HN Top 2026-10-11 2100.epub`. Sorts by date and has no colons, so it's safe on FAT filesystems. Two refreshes in the same minute produce the same name; the second replaces the first.
 - **Writing:** build into `<name>.part`, rename only on success; leftover `.part` files are removed at the start of each save.
 - **Pruning:**
-  - Keeps the newest N digests of the feed, and only ever touches files matching our own name pattern.
+  - Keeps the newest N digests whatever their feed, ordered by the fetch time in their names, and only ever touches files matching our own name pattern.
   - Deletes go through KOReader's `FileManager:deleteFile(path, true)`. That removes the per-book settings folder and any collection entry. It keeps the History entry, dimmed, unless the user has turned on KOReader's "auto-remove deleted items from history"; a manual delete behaves the same way.
   - The document open in the reader is never deleted (compared by real path); a later refresh prunes it.
 - After a refresh, the file browser is refreshed if it's open.
@@ -280,7 +281,8 @@ Every KOReader file these come from was diffed between v2026.07.2 and the nightl
   - Tapping a front-page title jumps to the story, with no footnote popup; "Go back to previous location" returns.
   - TOC: stories expand to their comments, and an entry jumps to its comment. Labels are cut to one line, so long titles lose their stats.
 - **Links:** the link popup offers "Show QR code". The Article and Save to Instapaper QR codes were decoded and hold the expected URLs, but see §12.1.
-- **Pruning:** keeps N per feed, never touches the open digest or other feeds, and removes `.sdr` folders.
+- **Pruning:** keeps the newest N across feeds (4 digests of Top and Ask, keep 2: the two oldest Top digests went), never touches the open digest, and removes `.sdr` folders.
+- **Styling:** structural lines are no longer indented; comment paragraphs still follow the reader's style.
 
 **Device check** (pending with the user):
 1. Rendering on e-ink: reply indentation and rules, long code blocks, open time, and that the reading position is remembered.
@@ -288,10 +290,9 @@ Every KOReader file these come from was diffed between v2026.07.2 and the nightl
 3. "Next chapter" by comment, and by story using the settings in §2.4.
 4. Scanning the "Save to Instapaper" QR code with a phone signed in to instapaper.com saves the article.
 
-## 11. Defaults awaiting the user's review
+## 11. Defaults (agreed 2026-10-12)
 
-Chosen by Claude and not yet confirmed; all easy to change:
-- 30 stories per digest; keep 5 digests per feed; Top as the default feed.
+- 30 stories per digest; keep the newest 10 digests across all feeds; Top as the default feed.
 - Setting ranges: 1–100 stories, 1–20 digests kept.
 - Feeds offered: Top, Best, New, Ask, Show (Jobs left out).
 - Ages relative to the fetch time; the fetch time is in the title.
@@ -299,16 +300,16 @@ Chosen by Claude and not yet confirmed; all easy to change:
 - "[deleted]" shown only for deleted comments that still have replies.
 - A failed story item is left out ("29 of 30 stories"); a failed thread keeps its story, with a note.
 
-## 12. Open questions from implementation
+## 12. Questions from implementation
 
-1. **Links reach the QR code percent-decoded.** crengine's `ldomXPointer::getHRef` runs every non-`#` link through `DecodeHTMLUrlString`. So the Instapaper link's nested `url=` arrives decoded, as `hello2?url=https://…`.
-   - Among 982 recent stories with over 20 points, 7 URLs (0.7%) would reach Instapaper changed.
-   - Most changes are harmless: a dropped `#fragment`, dropped tracking parameters, `%27` becoming `'`. One (`?f=true&p=272`) would save the wrong page.
-   - Working around it would mean relying on crengine's decoding (double-encoding), which the principles rule out.
-   - **Recommendation:** accept it and document it.
-2. **Paragraph styling.** crengine's default stylesheet gives every `<p>` a first-line indent and justified text. That indents the front page's rank rows, the stats lines and the comment headers, and wide gaps open up in a wrapped stats line.
-   - **Recommendation:** `text-indent: 0` (and perhaps `text-align: left`) for those structural lines only, leaving comment text to the user's settings. This is a taste choice.
-3. **epubcheck PKG-005** comes from KOReader's zip writer (§5). It can't be avoided with the writer's API.
-   - **Recommendation:** accept it, as KOReader's own Wikipedia EPUBs do.
-4. **`tools/build_digest.py`** has done its job as the reference: the Lua output matches it.
-   - **Recommendation:** delete it so there is one implementation, or keep it as a quick way to make test digests without KOReader, accepting that it may drift.
+1. **Open: links reach the QR code percent-decoded.** crengine's `ldomXPointer::getHRef` runs every non-`#` link through `DecodeHTMLUrlString`, so the Instapaper link's nested `url=` arrives decoded, as `hello2?url=https://…`.
+   - Among 982 recent stories with over 20 points, 7 URLs (0.7%) would reach Instapaper changed. Most changes are harmless: a dropped `#fragment`, dropped tracking parameters, `%27` becoming `'`. One (`?f=true&p=272`) would save the wrong page.
+   - **Options:**
+     - (a) Accept it, as now.
+     - (b) Undo the decoding inside the EPUB by encoding the nested URL twice. It's one line, and exact in today's KOReader. But it relies on crengine decoding exactly once: it breaks if KOReader changes that, and in any other reader.
+     - (c) Build the Instapaper link when it's used. The plugin adds a "Save to Instapaper" button to KOReader's link popup through `ReaderLink:addToExternalLinkDialog`, the public hook the Wallabag plugin uses. The button encodes the link itself and shows its QR code.
+       - It works for every link, including links inside comments, and it replaces the "Save to Instapaper" link in story headers (D6). It's about 20 lines in `main.lua`.
+       - What remains: a URL whose own `%`-escapes carry meaning (e.g. `%26`) is still changed by crengine before the plugin sees it (at most 3 of the 982).
+2. **Done: paragraph styling.** Structural lines have `text-indent: 0` (§5). Justified text still spreads a wrapped stats line; left as is.
+3. **Accepted: epubcheck PKG-005**, from KOReader's zip writer (§5), as with KOReader's own Wikipedia EPUBs.
+4. **Kept: `tools/build_digest.py`**, as a quick way to make test digests without KOReader. It may lag behind the plugin; it already lacks the §5 indentation rule.

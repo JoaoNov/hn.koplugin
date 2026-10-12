@@ -1,9 +1,11 @@
 --[[
 The digest files on disk (design §6): naming, saving through a temporary file, finding
 the latest digest of a feed and pruning old ones. Only touches files that match its own
-naming pattern, "HN <feed> <YYYY-MM-DD HHMM>.epub".
+naming pattern, "HN <feed> <YYYY-MM-DD HHMM>.epub", where the time is the fetch time.
 ]]
 local library = {}
+
+local DIGEST_NAME = "^HN (.+) (%d%d%d%d%-%d%d%-%d%d %d%d%d%d)%.epub$" -- captures: feed name, time
 
 local Library = {}
 Library.__index = Library
@@ -30,15 +32,23 @@ local function file_names(self, pattern)
     return names
 end
 
---- Paths of a feed's digests, newest first.
+--- Paths of the digests, newest first: all of them, or only those of `feed_name`.
 function Library:list(feed_name)
-    local pattern = "^HN " .. feed_name:gsub("%p", "%%%0") .. " %d%d%d%d%-%d%d%-%d%d %d%d%d%d%.epub$"
-    local names = file_names(self, pattern)
-    table.sort(names, function(a, b) return a > b end) -- the date in the name sorts as text
-    for i, name in ipairs(names) do
-        names[i] = self.dir .. "/" .. name
+    local digests = {}
+    for _, name in ipairs(file_names(self, DIGEST_NAME)) do
+        local feed, time = name:match(DIGEST_NAME)
+        if feed_name == nil or feed == feed_name then
+            digests[#digests + 1] = { path = self.dir .. "/" .. name, time = time }
+        end
     end
-    return names
+    table.sort(digests, function(a, b) -- the time sorts as text
+        if a.time ~= b.time then return a.time > b.time end
+        return a.path > b.path
+    end)
+    for i, digest in ipairs(digests) do
+        digests[i] = digest.path
+    end
+    return digests
 end
 
 --- Path of a feed's newest digest, or nil.
@@ -46,9 +56,9 @@ function Library:latest(feed_name)
     return self:list(feed_name)[1]
 end
 
---- Deletes all but a feed's newest `keep` digests.
-function Library:prune(feed_name, keep)
-    for i, path in ipairs(self:list(feed_name)) do
+--- Deletes all but the newest `keep` digests, whatever their feed.
+function Library:prune(keep)
+    for i, path in ipairs(self:list()) do
         if i > keep then
             self.delete_file(path)
         end

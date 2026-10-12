@@ -23,6 +23,6 @@ return {
     defaults = {
         feed = "top",
         count = 30, -- stories per digest
-        keep = 5, -- digests kept per feed
+        keep = 10, -- digests kept, across all feeds
     },
 }
