@@ -1,0 +1,6 @@
+return {
+    default = {
+        lua = "luajit", -- the Lua that KOReader runs on
+        ROOT = { "spec" },
+    },
+}

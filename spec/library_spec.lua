@@ -1,0 +1,116 @@
+local helpers = require("spec/helpers")
+local library = require("hackernews/library")
+local lfs = require("lfs")
+
+local function time(day, hour, min)
+    return os.time{ year = 2026, month = 10, day = day, hour = hour, min = min }
+end
+
+describe("library", function()
+    local dir, deleted, lib
+
+    before_each(function()
+        dir, deleted = helpers.temp_dir(), {}
+        lib = library.new{ dir = dir, fs = lfs, delete_file = function(path)
+            deleted[#deleted + 1] = path:match("[^/]+$")
+            os.remove(path)
+        end }
+    end)
+
+    after_each(function()
+        helpers.remove_dir(dir)
+    end)
+
+    local function add(...)
+        lfs.mkdir(dir)
+        for _, name in ipairs({ ... }) do helpers.write_file(dir .. "/" .. name, "x") end
+    end
+
+    describe("save", function()
+        it("writes to a temporary file, then gives it the digest's name", function()
+            local written
+            local path = lib:save("Top", time(11, 21, 0), function(temp)
+                written = temp
+                helpers.write_file(temp, "epub")
+                return true
+            end)
+            assert.equal(dir .. "/HN Top 2026-10-11 2100.epub", path)
+            assert.equal(path .. ".part", written)
+            assert.same({ "HN Top 2026-10-11 2100.epub" }, helpers.list_dir(dir))
+        end)
+
+        it("leaves nothing behind when writing fails", function()
+            local path, err = lib:save("Top", time(11, 21, 0), function(temp)
+                helpers.write_file(temp, "half")
+                return nil, "disk full"
+            end)
+            assert.is_nil(path)
+            assert.equal("disk full", err)
+            assert.same({}, helpers.list_dir(dir))
+        end)
+
+        it("replaces a digest of the same name", function()
+            add("HN Top 2026-10-11 2100.epub")
+            lib:save("Top", time(11, 21, 0), function(temp)
+                helpers.write_file(temp, "new")
+                return true
+            end)
+            local file = io.open(dir .. "/HN Top 2026-10-11 2100.epub")
+            assert.equal("new", file:read("*a"))
+            file:close()
+        end)
+
+        it("removes what interrupted saves left, and nothing else", function()
+            add("HN Top 2026-10-10 0800.epub.part", "HN Best 2026-10-09 0800.epub.part", "notes.part", "book.epub")
+            lib:save("Top", time(11, 21, 0), function(temp)
+                helpers.write_file(temp, "epub")
+                return true
+            end)
+            assert.same({ "HN Top 2026-10-11 2100.epub", "book.epub", "notes.part" }, helpers.list_dir(dir))
+        end)
+
+        it("reports a folder it can't create", function()
+            local nowhere = library.new{ dir = "/nonexistent/hackernews", fs = lfs }
+            local path, err = nowhere:save("Top", time(11, 21, 0), function() return true end)
+            assert.is_nil(path)
+            assert.truthy(err)
+        end)
+    end)
+
+    describe("list and latest", function()
+        it("find a feed's digests, newest first", function()
+            add("HN Top 2026-10-11 0900.epub", "HN Top 2026-10-11 2100.epub", "HN Top 2026-10-09 2300.epub",
+                "HN Best 2026-10-12 0100.epub", "HN Top 2026-10-12 0100.epub.part", "HN Top notes.epub", "other.epub")
+            assert.same({
+                dir .. "/HN Top 2026-10-11 2100.epub",
+                dir .. "/HN Top 2026-10-11 0900.epub",
+                dir .. "/HN Top 2026-10-09 2300.epub",
+            }, lib:list("Top"))
+            assert.equal(dir .. "/HN Top 2026-10-11 2100.epub", lib:latest("Top"))
+            assert.equal(dir .. "/HN Best 2026-10-12 0100.epub", lib:latest("Best"))
+            assert.is_nil(lib:latest("Show"))
+        end)
+
+        it("find nothing before the folder exists", function()
+            assert.same({}, lib:list("Top"))
+            assert.is_nil(lib:latest("Top"))
+        end)
+    end)
+
+    describe("prune", function()
+        it("deletes all but the newest digests of the feed", function()
+            add("HN Top 2026-10-11 0900.epub", "HN Top 2026-10-11 2100.epub", "HN Top 2026-10-09 2300.epub",
+                "HN Top 2026-10-08 2300.epub", "HN Best 2026-10-01 0100.epub", "other.epub")
+            lib:prune("Top", 2)
+            assert.same({ "HN Top 2026-10-09 2300.epub", "HN Top 2026-10-08 2300.epub" }, deleted)
+            assert.same({ "HN Best 2026-10-01 0100.epub", "HN Top 2026-10-11 0900.epub",
+                "HN Top 2026-10-11 2100.epub", "other.epub" }, helpers.list_dir(dir))
+        end)
+
+        it("does nothing when there are no more than `keep`", function()
+            add("HN Top 2026-10-11 0900.epub")
+            lib:prune("Top", 1)
+            assert.same({}, deleted)
+        end)
+    end)
+end)
