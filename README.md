@@ -18,7 +18,7 @@ Copy this folder to KOReader's `plugins/` folder as `hn.koplugin` (only `_meta.l
 - The table of contents lists the stories, each expanding to its top-level comments.
 - Story links (Article, HN thread, Save to Instapaper) open KOReader's link popup, whose "Show QR code" hands the link to your phone.
 
-Digests are kept in KOReader's data folder, under `hackernews/`.
+Digests are kept in KOReader's data folder, under `hackernews/`. On a Kobo, that's `/mnt/onboard/.adds/koreader/hackernews/`, which keeps them out of Kobo's own library.
 
 ## Development
 
