@@ -24,10 +24,11 @@ local function is_xml_char(code)
         or (code >= 0x10000 and code <= 0x10FFFF)
 end
 
+local floor = math.floor
+
 -- UTF-8 encoding of a code point; U+FFFD for anything XML can't contain.
 local function utf8_char(code)
     if not is_xml_char(code) then code = 0xFFFD end
-    local floor = math.floor
     if code < 0x80 then
         return string.char(code)
     elseif code < 0x800 then

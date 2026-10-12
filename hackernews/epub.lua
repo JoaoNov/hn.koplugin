@@ -96,8 +96,8 @@ function epub.write(new_zip_writer, path, book)
     end
     local ok, err = true, nil
     for _, file in ipairs(files) do
-        zip:setZipCompression(file.stored and "store" or "deflate")
-        if not zip:addFileFromMemory(file.name, file.content) then
+        if not (zip:setZipCompression(file.stored and "store" or "deflate")
+                and zip:addFileFromMemory(file.name, file.content)) then
             ok, err = nil, zip.err or "can't write " .. file.name
             break
         end

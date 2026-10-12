@@ -15,7 +15,7 @@ function source.new(args)
     return setmetatable({ fetch = args.fetch, json_decode = args.json_decode }, Source)
 end
 
-function Source:get(url)
+local function get(self, url)
     local body, err = self.fetch(url)
     if not body then return nil, err end
     local value, decode_err = self.json_decode(body)
@@ -25,17 +25,17 @@ end
 
 --- Ids of a feed's stories, in HN's order (Firebase).
 function Source:feed(feed_id)
-    return self:get(config.endpoints.feed:format(feed_id))
+    return get(self, config.endpoints.feed:format(feed_id))
 end
 
 --- A story's item: metadata and the ranked ids of its top-level comments (Firebase).
 function Source:item(id)
-    return self:get(config.endpoints.item:format(id))
+    return get(self, config.endpoints.item:format(id))
 end
 
 --- A story's whole comment tree in one response (Algolia).
 function Source:thread(id)
-    return self:get(config.endpoints.thread:format(id))
+    return get(self, config.endpoints.thread:format(id))
 end
 
 return source

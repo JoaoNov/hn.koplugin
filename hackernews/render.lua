@@ -40,8 +40,9 @@ local function excerpt(text, max_chars)
     for start in text:gmatch("()[^\128-\191]") do -- first byte of each UTF-8 character
         count = count + 1
         if count > max_chars then
-            local head = text:sub(1, start - 1)
-            return (head:match("^(.*%S)%s") or head) .. "…"
+            -- Looks one byte past the cut, to keep a last word that ends right there.
+            local words = text:sub(1, start):match("^(.*%S)%s")
+            return (words or text:sub(1, start - 1)) .. "…"
         end
     end
     return text
@@ -167,7 +168,17 @@ local function table_of_contents(stories)
     return toc
 end
 
-local CSS = { [[
+-- Reply levels: each indented a step further, with a line on its left.
+local function reply_indents()
+    local rules = {}
+    for depth = 1, MAX_INDENT do
+        rules[depth] = string.format(
+            ".d%d { margin-left: %.1fem; padding-left: 0.4em; border-left: 1px solid #999; }\n", depth, 0.8 * depth)
+    end
+    return table.concat(rules)
+end
+
+local CSS = [[
 h1.title { font-size: 1.3em; margin: 0 0 0.3em 0; }
 p { margin: 0.3em 0; }
 .t, .m, .h, .links, .note { text-indent: 0; }
@@ -179,13 +190,9 @@ p { margin: 0.3em 0; }
 .c { margin-top: 0.8em; }
 .c p.h { margin: 0 0 0.1em 0; }
 .d0 { margin-top: 1.4em; padding-top: 0.4em; border-top: 1px solid #999; }
-]] }
-for depth = 1, MAX_INDENT do
-    CSS[#CSS + 1] = string.format(
-        ".d%d { margin-left: %.1fem; padding-left: 0.4em; border-left: 1px solid #999; }\n", depth, 0.8 * depth)
-end
-CSS[#CSS + 1] = "pre { white-space: pre-wrap; font-size: 0.85em; }\n"
-CSS = table.concat(CSS)
+]] .. reply_indents() .. [[
+pre { white-space: pre-wrap; font-size: 0.85em; }
+]]
 
 --- Renders a digest of `stories` (Story list) from `feed` ({id, name}) fetched at
 -- `fetched_at` (seconds since the epoch; shown in local time).

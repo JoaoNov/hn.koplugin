@@ -6,6 +6,7 @@ naming pattern, "HN <feed> <YYYY-MM-DD HHMM>.epub", where the time is the fetch 
 local library = {}
 
 local DIGEST_NAME = "^HN (.+) (%d%d%d%d%-%d%d%-%d%d %d%d%d%d)%.epub$" -- captures: feed name, time
+local PART_NAME = "^HN .+%.epub%.part$" -- left by an interrupted save
 
 local Library = {}
 Library.__index = Library
@@ -21,12 +22,12 @@ local function folder_exists(self)
     return self.fs.attributes(self.dir, "mode") == "directory"
 end
 
--- Names of the folder's files that match `pattern`.
-local function file_names(self, pattern)
+-- Names of the folder's files; none before the folder exists.
+local function file_names(self)
     local names = {}
     if folder_exists(self) then
         for name in self.fs.dir(self.dir) do
-            if name:match(pattern) then names[#names + 1] = name end
+            names[#names + 1] = name
         end
     end
     return names
@@ -35,9 +36,9 @@ end
 --- Paths of the digests, newest first: all of them, or only those of `feed_name`.
 function Library:list(feed_name)
     local digests = {}
-    for _, name in ipairs(file_names(self, DIGEST_NAME)) do
+    for _, name in ipairs(file_names(self)) do
         local feed, time = name:match(DIGEST_NAME)
-        if feed_name == nil or feed == feed_name then
+        if feed and (feed_name == nil or feed == feed_name) then
             digests[#digests + 1] = { path = self.dir .. "/" .. name, time = time }
         end
     end
@@ -73,8 +74,10 @@ function Library:save(feed_name, time, write)
         local ok, err = self.fs.mkdir(self.dir)
         if not ok then return nil, err end
     end
-    for _, name in ipairs(file_names(self, "^HN .+%.epub%.part$")) do -- left by an interrupted save
-        os.remove(self.dir .. "/" .. name)
+    for _, name in ipairs(file_names(self)) do
+        if name:match(PART_NAME) then
+            os.remove(self.dir .. "/" .. name)
+        end
     end
     local path = string.format("%s/HN %s %s.epub", self.dir, feed_name, os.date("%Y-%m-%d %H%M", time))
     local temp = path .. ".part"

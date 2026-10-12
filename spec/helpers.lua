@@ -73,6 +73,7 @@ function helpers.fake_zip_writer(fail_on)
     end
     function writer:setZipCompression(method)
         self.method = method
+        return true
     end
     function writer:addFileFromMemory(name, content)
         if name == fail_on then

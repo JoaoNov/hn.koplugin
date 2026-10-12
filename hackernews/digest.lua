@@ -35,24 +35,23 @@ end
 -- Returns {path, story_count, requested_count}, or nil and an error: digest.CANCELLED if
 -- the user cancelled. Nothing is written unless it succeeds.
 function digest.build(args)
-    local feed, err = args.source:feed(args.feed.id)
-    if not feed then
-        return nil, err == digest.CANCELLED and err or "Couldn't load the story list: " .. tostring(err)
-    end
+    local feed, feed_err = args.source:feed(args.feed.id)
+    if feed_err == digest.CANCELLED then return nil, feed_err end
+    if not feed then return nil, "Couldn't load the story list: " .. tostring(feed_err) end
+
     local ids = model.story_ids(feed, args.count)
-    local stories, story_err = {}, nil
+    local stories, last_err = {}, nil
     for i, id in ipairs(ids) do
         args.progress(i, #ids)
-        local story
-        story, err = load_story(args.source, id)
+        local story, err = load_story(args.source, id)
         if err == digest.CANCELLED then return nil, err end
         if story then
             stories[#stories + 1] = story
         end
-        story_err = err or story_err
+        last_err = err or last_err
     end
     if #stories == 0 then
-        return nil, "Couldn't load any stories" .. (story_err and ": " .. tostring(story_err) or "")
+        return nil, "Couldn't load any stories" .. (last_err and ": " .. tostring(last_err) or "")
     end
 
     local book = render.digest{ feed = args.feed, fetched_at = args.fetched_at, stories = stories }
