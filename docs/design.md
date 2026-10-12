@@ -1,12 +1,15 @@
 # Design: hn.koplugin v1
 
-Agreed design, 2026-10-11. Builds on [research.md](research.md).
+Agreed design, 2026-10-11; updated to match the implementation, 2026-10-12. Builds on [research.md](research.md).
 
 **Status**
-- The design is agreed.
-- `tools/build_digest.py` builds a digest in exactly this shape. Its output passes `epubcheck` and renders correctly in MuPDF.
-- **Waiting on:** the user's on-device check of a test digest (§10).
-- **Next:** implement the plugin in Lua, following §3, with `tools/build_digest.py` as the reference for the exact output.
+- **Implemented** in Lua as designed (§3). Deviations from the original contracts are folded into this document; open questions from implementation are in §12.
+- **Verified:**
+  - 69 unit tests pass (busted under LuaJIT), and luacheck reports nothing (§8).
+  - Run inside KOReader: nightly v2026.07.2-238 (Linux x86_64) under Xvfb, against the live APIs through a local relay (§8). The full flow works there. §10 lists what that run covered.
+  - Output fidelity: built from the same recorded responses, the Lua digest matches `tools/build_digest.py`'s after XML normalization. The one difference is a prototype bug: it adds spaces around inline tags in TOC excerpts.
+- **Not verified:** anything on an e-ink device (§10).
+- **Waiting on:** the user's device check (§10) and answers to §11 and §12.
 
 **Principles**
 - Simplicity, robustness and clean architecture.
@@ -23,7 +26,7 @@ Agreed design, 2026-10-11. Builds on [research.md](research.md).
 | D3 | **Story lists:** Firebase `<feed>stories.json`. | Official API; matches HN's own order; covers every feed. |
 | D4 | **Story metadata:** Firebase `item/<id>.json` (title, url, score, by, time, descendants, kids, text). | Official and authoritative. `kids` gives HN's ranking of top-level comments. |
 | D5 | **Comments:** Algolia `items/<id>`, one request per story. Top-level comments ordered by Firebase `kids`; replies in Algolia's order (posting order). | One request per thread. Algolia's gaps aren't hidden: the digest states how many comments are missing (§4.1). |
-| D6 | **Article:** links only, to the article, the HN thread and "Save to Instapaper" (`instapaper.com/hello2?url=…`). QR codes come from KOReader's own link popup. | No extraction service, no key, no plugin code (research §4, §5.4). |
+| D6 | **Article:** links only, to the article, the HN thread and "Save to Instapaper" (`instapaper.com/hello2?url=…`). QR codes come from KOReader's own link popup. | No extraction service, no key, no plugin code (research §4, §5.4). See §12.1 for a limitation found in implementation. |
 | D7 | **One feed per digest**, chosen in settings: Top (default), Best, New, Ask, Show. | Each file stays a manageable size. |
 | D8 | **Every refresh writes a new dated file; keep the newest N per feed.** | Reading position and highlights in older digests survive. |
 | D9 | **Requests run one at a time, each in a cancellable background process** (`Trapper:dismissableRunInSubprocess`), with progress shown between requests. All file writing happens in the main process. | Uses only APIs that are in stable KOReader. The UI stays responsive and a cancel takes effect immediately. A cancel kills the background process with no chance to clean up, so it must never be the one writing files. |
@@ -37,15 +40,17 @@ Agreed design, 2026-10-11. Builds on [research.md](research.md).
 ### 2.1 Menu (Tools → Hacker News)
 
 - **Refresh: HN Top.** The label shows the selected feed.
-- **Open latest.** Opens the newest digest of the selected feed.
-- **Settings:** Feed · Stories per digest (30) · Digests to keep (5).
+- **Open latest.** Opens the newest digest of the selected feed; greyed out when there is none.
+- **Settings:** Feed (Top · Best · New · Ask · Show) · Stories per digest (30; 1–100) · Digests to keep (5; 1–20).
+
+The menu is available both in the file browser and in the reader.
 
 ### 2.2 Refresh flow
 
 1. `NetworkMgr:runWhenOnline` brings up Wi-Fi if needed.
-2. Progress: "HN Top: story 7 of 30… (tap to cancel)".
-3. **Success:** "HN Top: 30 stories ready. Open now?" with [Later] [Open].
-4. **Failure or cancel:** a short message. Nothing is written, and earlier digests are untouched.
+2. Progress: "HN Top: loading the story list…", then "HN Top: story 7 of 30…", each with "Tap to cancel."
+3. **Success:** "HN Top: 30 stories ready. Open now?" (or "29 of 30 stories") with [Later] [Open].
+4. **Cancel:** "HN Top: refresh cancelled." for 2 seconds. **Failure:** "HN Top: refresh failed." and the reason. Nothing is written in either case, and earlier digests are untouched.
 
 ### 2.3 Digest layout
 
@@ -78,7 +83,7 @@ Front page
 2. …
 ```
 
-- Ages are relative to the fetch time, which appears in the title.
+- Times are local. Ages are relative to the fetch time, which appears in the title.
 - "OP" marks the story's author.
 - These match what Harmonic shows: rank, title, site, points, comments, age, author; and on comments, author, age and OP.
 
@@ -89,79 +94,87 @@ Front page
 | Story list | Front-page chapter, or the table of contents |
 | Open a thread / go back | Tap the title link / "Go back to previous location" (Back key, menu, or optional swipe) |
 | Next top-level comment | "Next chapter" (default gesture: multi-swipe down-up-down) steps through every contents entry, i.e. comment by comment. To step story by story: in the Table of contents settings, limit "Progress bars: N ticks" to level 1 and turn on "Bind chapter navigation to ticks". |
-| Open the article, save it for later | Link popup → built-in "QR code" button |
+| Open the article, save it for later | Link popup → built-in "Show QR code" button |
 | Collapse threads, vote, reply | Not available (snapshot, read-only) |
 
 ## 3. Architecture
 
 ```
 main.lua            KOReader glue: menu, settings, network, progress, opening and deleting files
-  │  injects: fetch(url) → body | nil, err   (Trapper background process + socket.http)
-  │           json_decode, zip_writer, now(), progress(i, n), delete_file(path)
+  │  injects: fetch(url) → body | nil, err   (subprocess per request; socket.http)
+  │           json_decode (rapidjson), new_zip_writer (ffi/archiver), fs (lfs),
+  │           delete_file(path), progress(i, n), fetched_at
   ▼
-hackernews/digest.lua     refresh use case: build(opts) → path | nil, err
-  ├─ hackernews/source.lua    HN endpoints → decoded JSON         (only module that knows URLs)
-  ├─ hackernews/model.lua     JSON → Story/Comment model          (only module that knows field names)
-  ├─ hackernews/sanitize.lua  HN HTML → well-formed XHTML fragment
-  ├─ hackernews/render.lua    model → XHTML pages + TOC tree
-  ├─ hackernews/epub.lua      pages + TOC → EPUB package (through the injected zip writer)
-  └─ hackernews/library.lua   digest files: naming, temp file + rename, latest, prune
-hackernews/config.lua      endpoints, feeds, defaults
+hackernews/digest.lua     refresh use case: build(args) → result | nil, err
+  ├─ hackernews/source.lua    HN endpoints → decoded JSON         (the only module that makes requests)
+  ├─ hackernews/model.lua     JSON → Story/Comment model          (the only module that knows field names)
+  ├─ hackernews/sanitize.lua  untrusted HTML → well-formed XHTML; escaping; http(s) check
+  ├─ hackernews/render.lua    model → book: XHTML pages, TOC tree, CSS, metadata
+  ├─ hackernews/epub.lua      book → EPUB package (through the injected zip writer)
+  └─ hackernews/library.lua   digest files: naming, temp file + rename, list, latest, prune
+hackernews/config.lua      endpoints, link templates, feeds, defaults
+hackernews/entities.lua    HTML 4.01 named character references (generated data)
 ```
 
 **Rules:**
-- Only `main.lua` touches KOReader. Everything under `hackernews/` is plain Lua with its dependencies passed in, so it can be unit-tested with busted on a desktop against recorded responses.
+- Only `main.lua` touches KOReader. Everything under `hackernews/` is plain Lua, with KOReader's services passed in, and may require other `hackernews/` modules. It is unit-tested with busted on a desktop against recorded responses.
 - Data flows one way: fetch → model → render → package → file.
-- What we know about external services lives in two places only: endpoints in `config.lua`, response field names in `model.lua`. The sanitizer makes **no** assumptions about HN's markup (§4.2).
+- What we know about external services lives in two places only: URLs in `config.lua`, response field names in `model.lua`. The sanitizer makes **no** assumptions about HN's markup (§4.2).
 - Modules live under `hackernews/` because KOReader puts every plugin's folder on one shared module path, so a generic name like `model.lua` could collide with another plugin's.
+- KOReader names a plugin after its folder, so the plugin is `hn` (from `hn.koplugin`); `_meta.lua` must not set `name` (deprecated and ignored).
 
 ### 3.1 Module contracts
 
 | Module | API |
 |---|---|
-| `source` | `new{fetch, json_decode, endpoints}` · `:feed_ids(feed)` · `:item(id)` · `:thread(id)` → table, or `nil, err` |
-| `model` | `story(item, tree, fetched_at)` → `Story` or `nil` (deleted or dead) |
-| `sanitize` | `fragment(html)` → XHTML string |
-| `render` | `digest{title, fetched_at, stories}` → `{pages = {{href, xhtml}}, toc = {{label, href, children}}}` |
-| `epub` | `write(zip_writer, path, {title, id, date, pages, toc, css})` → `ok, err` |
-| `library` | `new{dir, fs, delete_file}` · `:temp_path(name)` · `:commit(temp, name)` · `:latest(feed)` · `:prune(feed, keep)` · `:clean_temp()` |
-| `digest` | `build{source, feed, count, now, progress, library, zip_writer}` → `path` or `nil, err` |
+| `source` | `new{fetch, json_decode}` · `:feed(feed_id)` · `:item(id)` · `:thread(id)` → decoded value, or `nil, err` (`fetch`'s error passed on unchanged) |
+| `model` | `story_ids(feed, count)` → ids · `has_comments(item)` → bool · `story(item, thread, thread_failed)` → `Story`, or `nil` (deleted, dead or unusable) |
+| `sanitize` | `fragment(html)` → XHTML · `plain(html)` → text · `escape(text)` → XML text · `http_url(url)` → URL or `nil` |
+| `render` | `digest{feed, fetched_at, stories}` → book `{title, identifier, date, pages = {{href, xhtml}}, toc = {{label, href, children}}, css}` |
+| `epub` | `write(new_zip_writer, path, book)` → `true`, or `nil, err` |
+| `library` | `new{dir, fs, delete_file}` · `:save(feed_name, time, write)` → path, or `nil, err` · `:list(feed_name)` · `:latest(feed_name)` · `:prune(feed_name, keep)` |
+| `digest` | `build{source, library, new_zip_writer, feed, count, fetched_at, progress}` → `{path, story_count, requested_count}`, or `nil, err` · `CANCELLED` (the error a cancelled `fetch` returns) |
 
 **Data model:**
-- `Story = {id, title, url, domain, by, time, score, comment_count, text_html, comments, missing_count}`
+- `Story = {id, title, url, domain, by, time, score, comment_count, text_html, comments, missing_count, comments_failed}`; `url` is an http(s) URL or nil.
 - `Comment = {id, by, time, text_html, is_op, reply_count, replies}`
 
 ## 4. Refresh pipeline
 
-1. `library:clean_temp()` removes leftovers from earlier cancelled runs.
-2. `ids = source:feed_ids(feed)`, then keep the first `count`. If this fails, abort.
-3. For each id, with progress `i/n`:
-   - `item = source:item(id)`
-   - `tree = source:thread(id)`, skipped when `item.descendants` is 0 or missing.
-4. Run `model.story` on each, then `render.digest`, then `epub.write` to a temp path, then `library:commit` (rename), then `library:prune`.
+1. `ids = model.story_ids(source:feed(feed), count)`. If the list fails to load, abort.
+2. For each id, with `progress(i, n)`:
+   - `item = source:item(id)`; on failure the story is left out.
+   - `thread = source:thread(id)`, only if `model.has_comments(item)`.
+   - `model.story(item, thread, thread_failed)`.
+3. If no story loaded, abort.
+4. `render.digest`, then `library:save`: removes leftover `*.part` files, has `epub.write` write `<name>.part`, then renames it.
+5. Back in `main.lua`: `library:prune`, which never deletes the open document (§6), then "Open now?".
 
-This is `1 + 2N` requests: 61 for 30 stories. Each request uses socketutil's standard timeouts.
+This is at most `1 + 2N` requests: 61 for 30 stories. Each request uses socketutil's file-download timeouts (15 s per block, 60 s total).
 
 ### 4.1 Model rules (defensive)
 
-- **Every field is optional.** A missing title becomes "(untitled)". Unknown item types (job, poll, …) are kept as plain stories.
-- **Deleted or dead stories are skipped.**
+- **Every field is optional and type-checked.** A missing value, a JSON null (which decoders return as a sentinel, not `nil`) or a value of the wrong type counts as absent. A missing title becomes "(untitled)". Unknown item types (job, poll, …) are kept as plain stories.
+- **Deleted or dead stories are skipped**, as are items without a numeric id.
 - **Top-level order:** by position in `item.kids`. Algolia top-level comments missing from `kids` (too new) go at the end, in the order received.
 - **Replies:** in the order received.
-- **Comments without text:** shown as "[deleted]" if they have replies; otherwise dropped.
+- **Comments without text:** shown as "[deleted]" if they have replies; otherwise dropped. A comment node without a numeric id is dropped with its replies.
 - **Counts:**
-  - `missing_count = max(0, item.descendants − rendered count)`. The note is factual: "N comments are not included in this snapshot".
+  - `missing_count = max(0, item.descendants − rendered count)`, or 0 if the thread failed to load. The note is factual: "N comments are not included in this snapshot".
   - `reply_count` is the number of rendered replies below a comment.
   - `is_op` is true when the comment's author is the story's author.
+- **URLs:** only http(s) story URLs are kept; `domain` is the URL's host without `www.`.
 
 ### 4.2 HTML sanitization
 
 - Story and comment text are treated as **untrusted, arbitrary HTML**.
 - **Allowlist:**
-  - `p br i em b strong code pre blockquote`, plus `a` with `href` only, and only for `http(s)` links.
-  - Any other tag is removed but its text kept.
-- **Output is always well-formed XHTML:** tags balanced and closed, text escaped, named HTML entities converted to UTF-8 (EPUB XHTML only knows the five XML entities).
-- Plain Lua, no dependencies. Tested with captured fixtures plus malformed and hostile inputs.
+  - `p pre` (blocks: opening one closes everything open, so blocks never nest), `br`, `i em b strong code`, plus `a` with `href` only, and only for `http(s)` links (checked after decoding the attribute).
+  - Any other tag is removed but its text kept; `script` and `style` are removed with their content.
+  - `blockquote` was dropped from the original allowlist: in XHTML 1.1 it may only hold blocks, HN never produces it, and the prototype also dropped it.
+- **Output is always well-formed XHTML:** tags balanced and closed, no nested links, text escaped, characters XML forbids removed or replaced with U+FFFD.
+- **Character references:** numeric ones and HTML 4.01's 252 named ones (plus `&apos;`) are decoded to UTF-8. Anything else stays literal text (`&` escaped).
+- Plain Lua, no dependencies. Tested with captured fixtures, malformed and hostile inputs, and 5,000 random inputs checked for well-formedness.
 
 ### 4.3 Failure handling
 
@@ -169,8 +182,9 @@ This is `1 + 2N` requests: 61 for 30 stories. Each request uses socketutil's sta
 |---|---|
 | Feed list fails | Abort with a message; nothing written |
 | A story's item fails | Story left out; the summary says "29 of 30 stories" |
-| A story's thread fails | Story included, with "Comments couldn't be loaded" |
-| Cancel | Abort; temp file removed; nothing written |
+| A story's thread fails | Story included, with "Comments couldn't be loaded." |
+| No story loads | Abort with the last error; nothing written |
+| Cancel | Abort at once; nothing written |
 | Writing or renaming fails | Abort; temp file removed |
 
 ## 5. EPUB format
@@ -181,59 +195,66 @@ This is `1 + 2N` requests: 61 for 30 stories. Each request uses socketutil's sta
   - `OEBPS/content.opf`, `OEBPS/toc.ncx`, `OEBPS/style.css`
   - `OEBPS/front.xhtml`, plus `OEBPS/s<id>.xhtml` per story
 - **Anchors:** `c<id>` on every comment; the top-level ones are the targets of the level-2 TOC entries. TOC labels live in the NCX, independent of what the headings say.
-- **Markup** (as produced by `tools/build_digest.py`):
+- **Markup:**
   - Comments form a flat list in document order: `<div class="c dN" id="c<id>">`, where `N` is the depth capped at 6. Each holds a header `<p class="h">` and a body `<div class="b">`.
   - Comment header: author (bold), "(OP)" if they wrote the story, age; top-level comments also show "N replies".
   - **Table of contents labels:**
     - Level 1: `<rank>. <title> — <points> pts · <n> comments`
-    - Level 2: `<author> · <n> replies: <first ~60 characters>…`
+    - Level 2: `<author> · <n> replies: <first ~60 characters>…`, cut at a word boundary.
   - **Story header links:** Article (only if the story has a URL), HN thread, Save to Instapaper. The Instapaper link points at the article URL, or at the HN thread for text-only posts.
   - **Notes:** "N comments are not included in this snapshot." or "Comments couldn't be loaded."
 - **Metadata:**
-  - `dc:title` "HN Top — 2026-10-11 21:00", `dc:creator` "Hacker News"
-  - `dc:date`, `dc:identifier` `hn-top-20261011T2100`, `dc:language` `en`
+  - `dc:title` "HN Top — Sun 11 Oct 2026, 21:00" (local time), `dc:creator` "Hacker News"
+  - `dc:date` `2026-10-11`, `dc:identifier` `hn-top-20261011T2100`, `dc:language` `en`
 - **CSS is minimal:**
   - Each reply level is indented 0.8em, with a thin grey left rule; capped at 6 levels, so deeper replies keep the last indent.
   - Each top-level comment starts with a thin grey rule above it.
   - Smaller text for the stats lines and comment headers.
-  - No fonts or text colours, so the user's reader settings win.
-- No images. Expected size: about 1 MB of XHTML for 30 stories, compressed in the EPUB.
+  - No fonts or text colours, so the user's reader settings win. See §12.2 on indentation.
+- No images. Measured: 30 stories with about 2,000 comments make a 320 KB EPUB.
+- **epubcheck:** the package is valid except for one error, PKG-005: KOReader's zip writer (libarchive) adds an extra field to the `mimetype` entry. The Wikipedia EPUBs KOReader makes get the same error. crengine ignores it. See §12.3.
 
 ## 6. Files on disk
 
 - **Folder:** `DataStorage:getFullDataDir() .. "/hackernews"`, created on demand.
-- **File name:** `HN Top 2026-10-11 2100.epub`. Sorts by date and has no colons, so it's safe on FAT filesystems.
-- **Writing:** build into `<name>.part`, rename only on success; leftover `.part` files are removed at the start of each refresh.
+- **File name:** `HN Top 2026-10-11 2100.epub`. Sorts by date and has no colons, so it's safe on FAT filesystems. Two refreshes in the same minute produce the same name; the second replaces the first.
+- **Writing:** build into `<name>.part`, rename only on success; leftover `.part` files are removed at the start of each save.
 - **Pruning:**
   - Keeps the newest N digests of the feed, and only ever touches files matching our own name pattern.
-  - Deletes go through KOReader's `FileManager:deleteFile(path, true)`, which also removes the per-book settings folder, the History entry and any collection entry.
+  - Deletes go through KOReader's `FileManager:deleteFile(path, true)`. That removes the per-book settings folder and any collection entry. It keeps the History entry, dimmed, unless the user has turned on KOReader's "auto-remove deleted items from history"; a manual delete behaves the same way.
+  - The document open in the reader is never deleted (compared by real path); a later refresh prunes it.
+- After a refresh, the file browser is refreshed if it's open.
 
 ## 7. KOReader APIs used (all in v2026.07.2)
 
 | API | Purpose |
 |---|---|
-| `WidgetContainer` plugin, `ui.menu:registerToMainMenu` | menu |
-| `G_reader_settings` | three settings |
+| `WidgetContainer` plugin, `ui.menu:registerToMainMenu`, `sorting_hint = "tools"` | menu |
+| `G_reader_settings` (`"hackernews"` table) | three settings |
+| `SpinWidget` | number settings |
 | `NetworkMgr:runWhenOnline` | Wi-Fi |
-| `Trapper:wrap`, `:info`, `:dismissableRunInSubprocess` | progress, cancelling, background requests |
-| `socket.http`, `ssl.https`, `socketutil`, `ltn12` | HTTP |
-| `rapidjson` | JSON |
+| `Trapper:wrap`, `:dismissableRunInSubprocess` | background requests, cancelling |
+| `InfoMessage`, `ConfirmBox` | progress, messages, "Open now?" |
+| `socket.http` (+ LuaSec for https), `socketutil` timeouts and `table_sink` | HTTP |
+| `rapidjson.decode` | JSON |
 | `ffi/archiver` `Writer` | EPUB zip |
-| `DataStorage`, `lfs` | files |
-| `ConfirmBox`, `InfoMessage` | dialogs |
-| `ReaderUI:showReader` (or the file browser's own way of opening files) | opening a digest |
-| `FileManager:deleteFile` | pruning |
+| `DataStorage:getFullDataDir`, `libs/libkoreader-lfs` | files |
+| `filemanagerutil.openFile(ui, file, nil, true)` | opening a digest, from the file browser or the reader |
+| `FileManager:deleteFile`, `FileManager.instance:onRefresh` | pruning, refreshing the file list |
+| `ffi/util` `realpath`, `template`; `gettext`, `logger` | helpers |
+
+Every KOReader file these come from was diffed between v2026.07.2 and the nightly used for testing (commit `0deae50`); none of the differences touch these APIs.
 
 ## 8. Testing
 
-- **Unit tests** (busted, desktop, no KOReader), using recorded API responses.
-  - The responses captured during research were **not** committed: they lived in session scratch space.
-  - Capture fresh ones when the tests are written. They should include a thread whose Algolia tree is missing replies under flagged comments, a job post and an Ask HN post.
-  - `model`: ordering by `kids`, appended new comments, `missing_count`, deleted-with-replies, unknown types.
-  - `sanitize`: allowlist, entities, unbalanced tags, script/style, `javascript:` links.
-  - `render`/`epub`: golden XHTML snippets; the package passes `epubcheck` in CI.
-  - `digest`: fake `fetch` returning errors, timeouts and cancellation; checks that nothing is left behind.
-- **On a device (manual):** refresh time, first-open time, TOC with ~1,500 entries, chapter-level navigation, link popup and QR codes.
+- **Unit tests:** `busted` from the repository root; it runs under LuaJIT (`.busted`). Lint: `luacheck .`.
+  - Fixtures in `spec/fixtures/` are API responses recorded on 2026-10-12. They cover an Ask HN post whose Algolia thread lacks 4 of its 9 comments, a link story with a reply tree whose `kids` include comments Algolia leaves out, and a job post. Desktop JSON comes from `lua-cjson`, which decodes null as a sentinel, as rapidjson does.
+  - Cover: sanitizer (allowlist, references, hostile and malformed input, fuzzing), model (ordering, counts, nulls, mistyped fields), render (markup, links, notes, TOC labels, UTF-8 excerpts), epub (entries, OPF, NCX, failures), library (real files in a temp folder), digest (the failure table, cancelling, nothing left behind).
+- **Inside KOReader:**
+  - The nightly Linux build ran under Xvfb, driven with `xdotool`.
+  - This sandbox can only reach the internet through an HTTP proxy, which LuaSocket can't use. So a local HTTPS relay with a self-signed certificate forwarded to the real APIs, and a test copy of the plugin had its endpoints pointed at it. KOReader's TLS path still ran; LuaSec doesn't verify certificates by default.
+  - The digests it built were checked with epubcheck (§5).
+- **On a device (manual):** §10.
 
 ## 9. Out of scope for v1
 
@@ -247,23 +268,47 @@ This is `1 + 2N` requests: 61 for 30 stories. Each request uses socketutil's sta
 
 ## 10. To validate
 
-**Device check of a test digest** (pending with the user; generate one with `python3 tools/build_digest.py`):
-1. The file browser shows the digest's title. The prototype uses UTC; the plugin will use local time.
-2. Tapping a title on the front page jumps to the story (not a footnote popup). "Go back to previous location" returns to the front page.
-3. Table of contents: how long labels are truncated or wrapped, and how expand/collapse feels with ~470 entries.
-4. "Next chapter" by comment, and by story using the settings in §2.4.
-5. The link popup's "QR code" button for Article, HN thread and Save to Instapaper. Scanning the Instapaper link with a phone signed in to instapaper.com should save the article.
-6. On e-ink: reply indentation and rules, long code blocks, open time, and that the reading position is remembered.
+**Verified in KOReader's emulator** (nightly build, 600×800, greyscale; not e-ink):
+- Menu in the file browser and the reader; settings persist across restarts; "Open latest" greyed out until a digest exists.
+- **Refresh:**
+  - 30 stories took 56 requests and 21 s through the local relay.
+  - One background process at a time; each is reaped within a second of finishing.
+  - After a cancel, the killed process is reaped within about 5 s.
+  - Cancel and failure messages appear as specified.
+- **Digest:** the file browser shows its title and "Hacker News" as author. It opened in 0.28 s (691 pages at that size).
+- **Navigation:**
+  - Tapping a front-page title jumps to the story, with no footnote popup; "Go back to previous location" returns.
+  - TOC: stories expand to their comments, and an entry jumps to its comment. Labels are cut to one line, so long titles lose their stats.
+- **Links:** the link popup offers "Show QR code". The Article and Save to Instapaper QR codes were decoded and hold the expected URLs, but see §12.1.
+- **Pruning:** keeps N per feed, never touches the open digest or other feeds, and removes `.sdr` folders.
 
-**During implementation:**
-- Refresh duration on a real device (all timings so far are from a server).
+**Device check** (pending with the user):
+1. Rendering on e-ink: reply indentation and rules, long code blocks, open time, and that the reading position is remembered.
+2. Refresh duration on the device (all timings so far are from a server).
+3. "Next chapter" by comment, and by story using the settings in §2.4.
+4. Scanning the "Save to Instapaper" QR code with a phone signed in to instapaper.com saves the article.
 
 ## 11. Defaults awaiting the user's review
 
 Chosen by Claude and not yet confirmed; all easy to change:
 - 30 stories per digest; keep 5 digests per feed; Top as the default feed.
+- Setting ranges: 1–100 stories, 1–20 digests kept.
 - Feeds offered: Top, Best, New, Ask, Show (Jobs left out).
 - Ages relative to the fetch time; the fetch time is in the title.
 - Reply indentation capped at 6 levels.
 - "[deleted]" shown only for deleted comments that still have replies.
 - A failed story item is left out ("29 of 30 stories"); a failed thread keeps its story, with a note.
+
+## 12. Open questions from implementation
+
+1. **Links reach the QR code percent-decoded.** crengine's `ldomXPointer::getHRef` runs every non-`#` link through `DecodeHTMLUrlString`. So the Instapaper link's nested `url=` arrives decoded, as `hello2?url=https://…`.
+   - Among 982 recent stories with over 20 points, 7 URLs (0.7%) would reach Instapaper changed.
+   - Most changes are harmless: a dropped `#fragment`, dropped tracking parameters, `%27` becoming `'`. One (`?f=true&p=272`) would save the wrong page.
+   - Working around it would mean relying on crengine's decoding (double-encoding), which the principles rule out.
+   - **Recommendation:** accept it and document it.
+2. **Paragraph styling.** crengine's default stylesheet gives every `<p>` a first-line indent and justified text. That indents the front page's rank rows, the stats lines and the comment headers, and wide gaps open up in a wrapped stats line.
+   - **Recommendation:** `text-indent: 0` (and perhaps `text-align: left`) for those structural lines only, leaving comment text to the user's settings. This is a taste choice.
+3. **epubcheck PKG-005** comes from KOReader's zip writer (§5). It can't be avoided with the writer's API.
+   - **Recommendation:** accept it, as KOReader's own Wikipedia EPUBs do.
+4. **`tools/build_digest.py`** has done its job as the reference: the Lua output matches it.
+   - **Recommendation:** delete it so there is one implementation, or keep it as a quick way to make test digests without KOReader, accepting that it may drift.
