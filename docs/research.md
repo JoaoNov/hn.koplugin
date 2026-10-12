@@ -1,26 +1,10 @@
 # HN plugin for KOReader: research
 
-Research notes feeding the design step. Collected 2026-10-11.
+Background for [design.md](design.md), collected 2026-10-11. The design decides wherever the two differ.
 
-- **Sources** are pinned to the commits listed in [References](#8-references).
+- **Sources** are pinned to the commits listed in [References](#7-references).
 - **Timings** come from a cloud container, not an e-reader. Expect devices on Wi-Fi to be slower.
 - Story and comment IDs are from that day's front page.
-
-## 0. Status
-
-> **The decisions now live in [design.md](design.md) §1.** This table records the recommendations made during research. Several were later changed by explicit choices:
-> - comments come from **Algolia**, ordered with Firebase `kids`, and the digest notes how many are missing (design D5);
-> - story details come from Firebase items, not an Algolia batch search (D4);
-> - articles get links only (D6).
-
-| Topic | Recommendation at research time |
-|---|---|
-| Feasibility | Feasible. A read-only client is moderate work, about 1–1.5k lines of Lua (the size of `kagi-news.koplugin`). |
-| Scope v1 | **Read-only.** No login, voting or replying (§2.4). Adopted as design D2. |
-| Story lists | Firebase for the IDs in rank order, plus one Algolia search for the story details (§2.2). *Changed: see design D3–D4.* |
-| Comment threads | Parse the HN item page HTML, falling back to walking the Firebase tree (§2.3). *Changed: see design D5.* |
-| Reader mode | No free extractor gives clean output on every site (§4). *Decided: links only, design D6.* |
-| Instapaper | **QR-code handoff** to `instapaper.com/hello2?url=…` (§5.4). Adopted as a plain link in the digest, design D6. |
 
 ## 1. Prior art
 
@@ -191,9 +175,9 @@ Verified against firmware 4.45.23697 and live endpoints:
 - **Live check:** it requires `access_token` **and Kobo's `consumer_key`**, which is compiled into `libnickel`. Without the key it returns 400; with a fake key and token, 403.
 - **Rejected:** it would impersonate Kobo's app on an unpublished API, which breaks Instapaper's terms and risks revocation for Kobo's integration and the user's link. It also only works on Kobo devices and breaks whenever Kobo changes the storage or keys.
 
-### 5.4 Decision: QR-code handoff
+### 5.4 QR-code handoff (adopted: design D6)
 
-- **Flow:** "Save to Instapaper" on an article shows a `QRMessage` encoding `https://www.instapaper.com/hello2?url=<percent-encoded article URL>`. The user scans it with a phone that is signed in to instapaper.com, and the article is saved.
+- **Flow:** a QR code encodes `https://www.instapaper.com/hello2?url=<percent-encoded article URL>`. The user scans it with a phone that is signed in to instapaper.com, and the article is saved.
 - **Why this one:** no login, key or stored secret on the e-reader. It works on every device, and every save is an explicit action by the user.
 - **Verified:** when signed out, `hello2` shows "Please sign in to Instapaper to save this page".
 - **Alternative URL:** `/edit?url=…` redirects to the login page when signed out, then shows an edit form.
@@ -202,23 +186,13 @@ Verified against firmware 4.45.23697 and live endpoints:
   - whether the Instapaper phone app opens these links itself;
   - whether a `title` parameter is supported.
 
-## 6. Open questions for design
-
-1. **Thread display:** a document in the full reader or `ScrollHtmlWidget`, and how to navigate without collapsing.
-2. **Parsing HN pages:** Lua pattern matching or `htmlparser` for the ~1 MB item page, memory use on device, and how HN handles threads larger than ~630 comments (page splitting not checked).
-3. **Fetching:** carry our own copy of `httpasync`, require KOReader master, or fall back to sequential requests on stable. Measure on a real device.
-4. **Offline cache:** file layout, how long entries stay valid, and re-fetching a stale thread.
-5. **Reader mode default:** raw HTML only, or optional Jina / Instaparser with the user's own key.
-6. **QR handoff:** confirm a signed-in save from a phone browser and from the Instapaper app.
-7. **Integration hooks:** our own link-popup button so HN links in any document open in the plugin, and coexistence with `instapaper.koplugin`.
-
-## 7. Distribution
+## 6. Distribution
 
 - `koreader/contrib` entries are git submodules pointing at the plugin's own repo, and need a README (plus a compatibility note if the plugin is device-specific).
 - Plugins are installable through the AppStore plugin.
 - Licensing: KOReader is AGPL-3.0, so this plugin should be too. Harmonic's Apache-2.0 code is compatible to port from.
 
-## 8. References
+## 7. References
 
 **KOReader** (master [`0deae50`](https://github.com/koreader/koreader/tree/0deae50039d414c5fbd179aec7096fd798b4ff37); stable [`v2026.07.2`](https://github.com/koreader/koreader/tree/v2026.07.2))
 - [`frontend/httpasync.lua`](https://github.com/koreader/koreader/blob/0deae50039d414c5fbd179aec7096fd798b4ff37/frontend/httpasync.lua)

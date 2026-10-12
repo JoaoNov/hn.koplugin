@@ -22,4 +22,4 @@ Digests are kept in KOReader's data folder, under `hackernews/`.
 
 ## Development
 
-See [docs/design.md](docs/design.md). Run the tests with `busted` and the linter with `luacheck .`.
+The design is in [docs/design.md](docs/design.md), and [docs/testing.md](docs/testing.md) explains how to run the plugin in a desktop KOReader. Run the tests with `busted` and the linter with `luacheck .`.

@@ -1,21 +1,21 @@
 # Testing inside KOReader
 
-How the plugin was run in a desktop KOReader from a cloud sandbox (design §8, §10). Unit tests and lint are in `CLAUDE.md`.
+How to run the plugin in a desktop KOReader on a headless Linux machine, such as a cloud sandbox, against the live APIs (design §8, §10). Unit tests and lint are in `CLAUDE.md`.
 
 ## Setup
 
 1. **Tools:** `apt-get install xvfb xdotool imagemagick zbar-tools`. zbar decodes QR codes from screenshots.
 2. **KOReader:**
-   - The sandbox can't download GitHub release files, so stable builds are out of reach. The nightly Linux builds are on the OTA server: `https://ota.koreader.rocks/` lists `koreader-linux-x86_64-<version>.tar.xz`.
+   - Stable builds are GitHub release files. Where those can't be downloaded, nightly Linux builds are on the OTA server: `https://ota.koreader.rocks/` lists `koreader-linux-x86_64-<version>.tar.xz`.
    - Extract it. The runtime is in `lib/koreader/` (LuaJIT, `frontend/`, `plugins/`), and `bin/koreader` starts it.
    - Before relying on a nightly, diff the KOReader files the plugin uses against the stable tag (design §7).
-3. **Relay:**
-   - LuaSocket can't go through the sandbox's HTTP proxy, so the APIs are reached through a local HTTPS relay.
-   - Make a certificate: `openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 -subj /CN=127.0.0.1`
-   - Run: `python3 tools/api_relay.py cert.pem key.pem --cafile /root/.ccr/ca-bundle.crt`. Add `--delay 3` to leave time to test cancelling.
-4. **Test copy of the plugin:**
+3. **Relay**, only if the machine's way out is an HTTP proxy, which LuaSocket can't use:
+   - `tools/api_relay.py` serves the APIs over local HTTPS, forwarding through the proxy.
+   - Make a certificate: `openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 -subj /CN=127.0.0.1`. LuaSec doesn't verify certificates by default, so a self-signed one works.
+   - Run: `python3 tools/api_relay.py cert.pem key.pem`. Add `--cafile <CA bundle>` if the proxy re-signs HTTPS with its own CA, and `--delay 3` to leave time to test cancelling.
+4. **Plugin:**
    - Copy `main.lua`, `_meta.lua` and `hackernews/` to `lib/koreader/plugins/hn.koplugin/`.
-   - In the copy's `config.lua`, replace `https://hacker-news.firebaseio.com/` with `https://127.0.0.1:8765/firebase/`, and `https://hn.algolia.com/` with `https://127.0.0.1:8765/algolia/`.
+   - With the relay, in the copy's `config.lua`, replace `https://hacker-news.firebaseio.com/` with `https://127.0.0.1:8765/firebase/`, and `https://hn.algolia.com/` with `https://127.0.0.1:8765/algolia/`.
 5. **Run:**
    - `Xvfb :99 -screen 0 600x800x24`
    - `env DISPLAY=:99 HOME=<scratch home> EMULATE_READER_W=600 EMULATE_READER_H=800 EMULATE_BW_SCREEN=1 bin/koreader <books folder>`

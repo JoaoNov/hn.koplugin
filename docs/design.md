@@ -1,15 +1,12 @@
 # Design: hn.koplugin v1
 
-Agreed design, 2026-10-11; updated to match the implementation, 2026-10-12. Builds on [research.md](research.md).
+The plugin's specification, kept in step with the code. Background and measurements are in [research.md](research.md).
 
 **Status**
-- **Implemented** in Lua as designed (§3). Deviations from the original contracts are folded into this document; open questions from implementation are in §12.
-- **Verified:**
-  - 69 unit tests pass (busted under LuaJIT), and luacheck reports nothing (§8).
-  - Run inside KOReader: nightly v2026.07.2-238 (Linux x86_64) under Xvfb, against the live APIs through a local relay (§8). The full flow works there. §10 lists what that run covered.
-  - Output fidelity: built from the same recorded responses, the Lua digest matches `tools/build_digest.py`'s after XML normalization. The one difference is a prototype bug: it adds spaces around inline tags in TOC excerpts.
-- **Not verified:** anything on an e-ink device (§10).
-- **Waiting on:** the user's device check (§10).
+- Implemented as specified here.
+- Verified by unit tests and lint (§8), and end to end in a desktop KOReader against the live APIs (§10).
+- Not yet verified on an e-ink device; §10 lists what to check there.
+- Known limitations are in §12.
 
 **Principles**
 - Simplicity, robustness and clean architecture.
@@ -26,7 +23,7 @@ Agreed design, 2026-10-11; updated to match the implementation, 2026-10-12. Buil
 | D3 | **Story lists:** Firebase `<feed>stories.json`. | Official API; matches HN's own order; covers every feed. |
 | D4 | **Story metadata:** Firebase `item/<id>.json` (title, url, score, by, time, descendants, kids, text). | Official and authoritative. `kids` gives HN's ranking of top-level comments. |
 | D5 | **Comments:** Algolia `items/<id>`, one request per story. Top-level comments ordered by Firebase `kids`; replies in Algolia's order (posting order). | One request per thread. Algolia's gaps aren't hidden: the digest states how many comments are missing (§4.1). |
-| D6 | **Article:** links only, to the article, the HN thread and "Save to Instapaper" (`instapaper.com/hello2?url=…`). QR codes come from KOReader's own link popup. | No extraction service, no key, no plugin code (research §4, §5.4). See §12.1 for a limitation found in implementation. |
+| D6 | **Article:** links only, to the article, the HN thread and "Save to Instapaper" (`instapaper.com/hello2?url=…`). QR codes come from KOReader's own link popup. | No extraction service, no key, no plugin code (research §4, §5.4). Links reach the QR code percent-decoded (§12.1). |
 | D7 | **One feed per digest**, chosen in settings: Top (default), Best, New, Ask, Show. | Each file stays a manageable size. |
 | D8 | **Every refresh writes a new dated file; keep the newest N digests, across all feeds, by fetch time.** | Reading position and highlights in older digests survive; one simple limit on what accumulates. |
 | D9 | **Requests run one at a time, each in a cancellable background process** (`Trapper:dismissableRunInSubprocess`), with progress shown between requests. All file writing happens in the main process. | Uses only APIs that are in stable KOReader. The UI stays responsive and a cancel takes effect immediately. A cancel kills the background process with no chance to clean up, so it must never be the one writing files. |
@@ -171,7 +168,7 @@ This is at most `1 + 2N` requests: 61 for 30 stories. Each request uses socketut
 - **Allowlist:**
   - `p pre` (blocks: opening one closes everything open, so blocks never nest), `br`, `i em b strong code`, plus `a` with `href` only, and only for `http(s)` links (checked after decoding the attribute).
   - Any other tag is removed but its text kept; `script` and `style` are removed with their content.
-  - `blockquote` was dropped from the original allowlist: in XHTML 1.1 it may only hold blocks, HN never produces it, and the prototype also dropped it.
+  - `blockquote` is left out: in XHTML 1.1 it may only hold blocks, and HN doesn't produce it.
 - **Output is always well-formed XHTML:** tags balanced and closed, no nested links, text escaped, characters XML forbids removed or replaced with U+FFFD.
 - **Character references:** numeric ones and HTML 4.01's 252 named ones (plus `&apos;`) are decoded to UTF-8. Anything else stays literal text (`&` escaped).
 - Plain Lua, no dependencies. Tested with captured fixtures, malformed and hostile inputs, and 5,000 random inputs checked for well-formedness.
@@ -213,7 +210,7 @@ This is at most `1 + 2N` requests: 61 for 30 stories. Each request uses socketut
   - No first-line indent on structural lines (front-page rows, stats lines, links, notes, comment headers); crengine's default stylesheet would indent them. Comment text keeps the user's paragraph style.
   - No fonts or text colours, so the user's reader settings win.
 - No images. Measured: 30 stories with about 2,000 comments make a 320 KB EPUB.
-- **epubcheck:** the package is valid except for one error, PKG-005: KOReader's zip writer (libarchive) adds an extra field to the `mimetype` entry. The Wikipedia EPUBs KOReader makes get the same error. crengine ignores it. See §12.3.
+- **epubcheck:** the package is valid except for one error, PKG-005, which comes from KOReader's zip writer (§12.2).
 
 ## 6. Files on disk
 
@@ -244,18 +241,16 @@ This is at most `1 + 2N` requests: 61 for 30 stories. Each request uses socketut
 | `FileManager:deleteFile`, `FileManager.instance:onRefresh` | pruning, refreshing the file list |
 | `ffi/util` `realpath`, `template`; `gettext`, `logger` | helpers |
 
-Every KOReader file these come from was diffed between v2026.07.2 and the nightly used for testing (commit `0deae50`); none of the differences touch these APIs.
+The KOReader files these come from were diffed between v2026.07.2 and the nightly used in §10 (commit `0deae50`); none of the differences touch these APIs.
 
 ## 8. Testing
 
-- **Unit tests:** `busted` from the repository root; it runs under LuaJIT (`.busted`). Lint: `luacheck .`.
-  - Fixtures in `spec/fixtures/` are API responses recorded on 2026-10-12. They cover an Ask HN post whose Algolia thread lacks 4 of its 9 comments, a link story with a reply tree whose `kids` include comments Algolia leaves out, and a job post. Desktop JSON comes from `lua-cjson`, which decodes null as a sentinel, as rapidjson does.
+- **Unit tests:** `busted` from the repository root (under LuaJIT, per `.busted`). Lint: `luacheck .`.
+  - Fixtures in `spec/fixtures/` are API responses recorded on 2026-10-12. They cover an Ask HN post whose Algolia thread lacks 4 of its 9 comments, a link story with a reply tree whose `kids` include comments Algolia leaves out, and a job post. On the desktop, `lua-cjson` stands in for rapidjson; both decode null as a sentinel.
   - Cover: sanitizer (allowlist, references, hostile and malformed input, fuzzing), model (ordering, counts, nulls, mistyped fields), render (markup, links, notes, TOC labels, UTF-8 excerpts), epub (entries, OPF, NCX, failures), library (real files in a temp folder), digest (the failure table, cancelling, nothing left behind).
-- **Inside KOReader:**
-  - The nightly Linux build ran under Xvfb, driven with `xdotool`.
-  - This sandbox can only reach the internet through an HTTP proxy, which LuaSocket can't use. So a local HTTPS relay with a self-signed certificate forwarded to the real APIs, and a test copy of the plugin had its endpoints pointed at it. KOReader's TLS path still ran; LuaSec doesn't verify certificates by default.
-  - The digests it built were checked with epubcheck (§5).
-  - Recipe: [testing.md](testing.md).
+- **Inside KOReader:** a desktop KOReader under Xvfb, driven with `xdotool`, against the live APIs. [testing.md](testing.md) is the recipe. It includes a local relay for machines whose only way out is an HTTP proxy, which LuaSocket can't use; KOReader's TLS path still runs through it.
+- **EPUB validity:** W3C epubcheck on digests built inside KOReader; expect PKG-005 only (§12.2).
+- **Without KOReader:** `tools/build_digest.py`, the Python prototype the Lua modules were ported from, builds test digests from the live APIs. It may lag behind the plugin; it already lacks the §5 indent rule.
 - **On a device (manual):** §10.
 
 ## 9. Out of scope for v1
@@ -268,12 +263,12 @@ Every KOReader file these come from was diffed between v2026.07.2 and the nightl
 - Refreshing a single thread, poll options, images
 - Rewriting links to other HN threads as internal links
 
-## 10. To validate
+## 10. Verification
 
-**Verified in KOReader's emulator** (nightly build, 600×800, greyscale; not e-ink):
+**In a desktop KOReader** (nightly v2026.07.2-238, Linux x86_64, 600×800 greyscale; not e-ink), against the live APIs through the relay (§8):
 - Menu in the file browser and the reader; settings persist across restarts; "Open latest" greyed out until a digest exists.
 - **Refresh:**
-  - 30 stories took 56 requests and 21 s through the local relay.
+  - 30 stories took 56 requests and 21 s through the relay.
   - One background process at a time; each is reaped within a second of finishing.
   - After a cancel, the killed process is reaped within about 5 s.
   - Cancel and failure messages appear as specified.
@@ -281,17 +276,17 @@ Every KOReader file these come from was diffed between v2026.07.2 and the nightl
 - **Navigation:**
   - Tapping a front-page title jumps to the story, with no footnote popup; "Go back to previous location" returns.
   - TOC: stories expand to their comments, and an entry jumps to its comment. Labels are cut to one line, so long titles lose their stats.
-- **Links:** the link popup offers "Show QR code". The Article and Save to Instapaper QR codes were decoded and hold the expected URLs, with the limitation accepted in §12.1.
+- **Links:** the link popup offers "Show QR code". The Article and Save to Instapaper QR codes decode to the expected URLs, within §12.1.
 - **Pruning:** keeps the newest N across feeds (4 digests of Top and Ask, keep 2: the two oldest Top digests went), never touches the open digest, and removes `.sdr` folders.
-- **Styling:** structural lines are no longer indented; comment paragraphs still follow the reader's style.
+- **Styling:** structural lines have no first-line indent; comment paragraphs follow the reader's style.
 
-**Device check** (pending with the user):
-1. Rendering on e-ink: reply indentation and rules, long code blocks, open time, and that the reading position is remembered.
-2. Refresh duration on the device (all timings so far are from a server).
+**On an e-ink device** (not yet done):
+1. Rendering: reply indentation and rules, long code blocks, open time, and that the reading position is remembered.
+2. Refresh duration (all timings so far are from a server).
 3. "Next chapter" by comment, and by story using the settings in §2.4.
 4. Scanning the "Save to Instapaper" QR code with a phone signed in to instapaper.com saves the article.
 
-## 11. Defaults (agreed 2026-10-12)
+## 11. Defaults
 
 - 30 stories per digest; keep the newest 10 digests across all feeds; Top as the default feed.
 - Setting ranges: 1–100 stories, 1–20 digests kept.
@@ -301,11 +296,11 @@ Every KOReader file these come from was diffed between v2026.07.2 and the nightl
 - "[deleted]" shown only for deleted comments that still have replies.
 - A failed story item is left out ("29 of 30 stories"); a failed thread keeps its story, with a note.
 
-## 12. Questions from implementation
+## 12. Known limitations
 
-1. **Accepted: links reach the QR code percent-decoded.** crengine's `ldomXPointer::getHRef` runs every non-`#` link through `DecodeHTMLUrlString`, so the Instapaper link's nested `url=` arrives decoded, as `hello2?url=https://…`.
+1. **Links reach the QR code percent-decoded.** crengine's `ldomXPointer::getHRef` runs every non-`#` link through `DecodeHTMLUrlString`, so the Instapaper link's nested `url=` arrives decoded, as `hello2?url=https://…`.
    - Among 982 recent stories with over 20 points, 7 URLs (0.7%) would reach Instapaper changed. Most changes are harmless: a dropped `#fragment`, dropped tracking parameters, `%27` becoming `'`. One (`?f=true&p=272`) would save the wrong page.
-   - Considered and declined: encoding the nested URL twice (it relies on crengine decoding exactly once), and a "Save to Instapaper" button in the link popup through `ReaderLink:addToExternalLinkDialog` (it changes D6 and adds UI code).
-2. **Done: paragraph styling.** Structural lines have `text-indent: 0` (§5). Justified text still spreads a wrapped stats line; left as is.
-3. **Accepted: epubcheck PKG-005**, from KOReader's zip writer (§5), as with KOReader's own Wikipedia EPUBs.
-4. **Kept: `tools/build_digest.py`**, as a quick way to make test digests without KOReader. It may lag behind the plugin; it already lacks the §5 indentation rule.
+   - Accepted. Alternatives declined: encoding the nested URL twice (it relies on crengine decoding exactly once), and a "Save to Instapaper" button in the link popup through `ReaderLink:addToExternalLinkDialog` (it changes D6 and adds UI code).
+2. **epubcheck reports PKG-005.** KOReader's zip writer (libarchive) adds an extra field to the `mimetype` entry. KOReader's own Wikipedia EPUBs get the same error, and crengine ignores it.
+3. **Errors while closing the zip go unnoticed.** Closing writes out the zip's last buffered data and its directory, and KOReader's `Writer:close()` doesn't report whether that worked. A disk that fills up at that moment leaves a damaged digest. All earlier writes are checked.
+4. **Justified text spreads a wrapped stats line** when the reader's style justifies text.

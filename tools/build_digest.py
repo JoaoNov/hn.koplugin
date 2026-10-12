@@ -1,9 +1,9 @@
 """Build a test HN digest EPUB in the shape specified by docs/design.md.
 
-Reference prototype for the plugin: use it to produce digests for checking rendering
-on a device, and as a guide when writing the Lua modules. It is laid out like the
-design's modules (source -> model -> sanitize -> render -> epub). Unlike the plugin
-(design D9), it fetches concurrently, to keep iterations quick.
+The prototype the plugin was ported from, kept for making test digests without
+KOReader, e.g. to check rendering on a device. It is laid out like the plugin's modules
+(source -> model -> sanitize -> render -> epub) but may lag behind them (design §8).
+Unlike the plugin (design D9), it fetches concurrently, to keep iterations quick.
 
 Usage (Python 3.9+, standard library only):
     python3 tools/build_digest.py [--feed top|best|new|ask|show] [--count 30] [--out DIR]
