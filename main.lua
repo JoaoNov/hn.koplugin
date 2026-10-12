@@ -1,0 +1,229 @@
+--[[
+Hacker News for KOReader: a refresh builds an EPUB digest of an HN feed, which is then
+read in KOReader's own reader. See docs/design.md.
+
+This file is the KOReader glue: menu, settings, network, progress and cancelling, and
+opening and deleting files. The rest lives in hackernews/, as plain Lua that gets these
+services passed in.
+]]
+local Archiver = require("ffi/archiver")
+local ConfirmBox = require("ui/widget/confirmbox")
+local DataStorage = require("datastorage")
+local FileManager = require("apps/filemanager/filemanager")
+local InfoMessage = require("ui/widget/infomessage")
+local NetworkMgr = require("ui/network/manager")
+local SpinWidget = require("ui/widget/spinwidget")
+local Trapper = require("ui/trapper")
+local UIManager = require("ui/uimanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local ffiUtil = require("ffi/util")
+local filemanagerutil = require("apps/filemanager/filemanagerutil")
+local http = require("socket.http")
+local lfs = require("libs/libkoreader-lfs")
+local logger = require("logger")
+local rapidjson = require("rapidjson")
+local socket = require("socket")
+local socketutil = require("socketutil")
+local _ = require("gettext")
+local N_ = _.ngettext
+local T = ffiUtil.template
+
+local config = require("hackernews/config")
+local digest = require("hackernews/digest")
+local library = require("hackernews/library")
+local source = require("hackernews/source")
+
+-- HTTP GET. Returns the body, or nil and an error.
+local function http_get(url)
+    local sink = {}
+    socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, socketutil.FILE_TOTAL_TIMEOUT)
+    local code, headers, status = socket.skip(1, http.request{
+        url = url,
+        sink = socketutil.table_sink(sink),
+    })
+    socketutil:reset_timeout()
+    if not headers then return nil, tostring(code) end -- no response; `code` is the reason
+    if code ~= 200 then return nil, status end
+    return table.concat(sink)
+end
+
+-- Runs http_get in a subprocess, which a tap on `trap_widget` kills (design D9).
+local function fetch_cancellable(url, trap_widget)
+    local completed, body, err = Trapper:dismissableRunInSubprocess(function()
+        return http_get(url)
+    end, trap_widget)
+    if not completed then return nil, digest.CANCELLED end
+    if body == nil and err == nil then err = "no response" end -- the subprocess died
+    return body, err
+end
+
+local function find_feed(id)
+    for _, feed in ipairs(config.feeds) do
+        if feed.id == id then return feed end
+    end
+end
+
+local HackerNews = WidgetContainer:extend{
+    name = "hn", -- KOReader names plugins after their folder, hn.koplugin
+    is_doc_only = false,
+}
+
+function HackerNews:init()
+    self.library = library.new{
+        dir = DataStorage:getFullDataDir() .. "/hackernews",
+        fs = lfs,
+        delete_file = function(path) self:deleteDigest(path) end,
+    }
+    self.ui.menu:registerToMainMenu(self)
+end
+
+function HackerNews:getSetting(key)
+    local value = (G_reader_settings:readSetting("hackernews") or {})[key]
+    if value == nil then return config.defaults[key] end
+    return value
+end
+
+function HackerNews:saveSetting(key, value)
+    local settings = G_reader_settings:readSetting("hackernews") or {}
+    settings[key] = value
+    G_reader_settings:saveSetting("hackernews", settings)
+end
+
+function HackerNews:feed()
+    return find_feed(self:getSetting("feed")) or find_feed(config.defaults.feed)
+end
+
+function HackerNews:addToMainMenu(menu_items)
+    menu_items.hacker_news = {
+        text = _("Hacker News"),
+        sorting_hint = "tools",
+        sub_item_table = {
+            {
+                text_func = function() return T(_("Refresh: HN %1"), self:feed().name) end,
+                callback = function() self:refresh() end,
+            },
+            {
+                text = _("Open latest"),
+                enabled_func = function() return self.library:latest(self:feed().name) ~= nil end,
+                callback = function() self:open(self.library:latest(self:feed().name)) end,
+            },
+            {
+                text = _("Settings"),
+                sub_item_table = {
+                    {
+                        text_func = function() return T(_("Feed: %1"), self:feed().name) end,
+                        sub_item_table = self:feedMenu(),
+                    },
+                    self:numberMenuItem("count", _("Stories per digest"), 1, 100),
+                    self:numberMenuItem("keep", _("Digests to keep"), 1, 20),
+                },
+            },
+        },
+    }
+end
+
+function HackerNews:feedMenu()
+    local items = {}
+    for _, feed in ipairs(config.feeds) do
+        items[#items + 1] = {
+            text = feed.name,
+            radio = true,
+            checked_func = function() return self:feed() == feed end,
+            callback = function() self:saveSetting("feed", feed.id) end,
+        }
+    end
+    return items
+end
+
+function HackerNews:numberMenuItem(key, title, min, max)
+    return {
+        text_func = function() return T("%1: %2", title, self:getSetting(key)) end,
+        keep_menu_open = true,
+        callback = function(touchmenu_instance)
+            UIManager:show(SpinWidget:new{
+                title_text = title,
+                value = self:getSetting(key),
+                value_min = min,
+                value_max = max,
+                default_value = config.defaults[key],
+                callback = function(spin)
+                    self:saveSetting(key, spin.value)
+                    touchmenu_instance:updateItems()
+                end,
+            })
+        end,
+    }
+end
+
+function HackerNews:open(path)
+    filemanagerutil.openFile(self.ui, path, nil, true) -- true: don't ask, the user just did
+end
+
+-- Deletes a digest and what KOReader keeps about it, unless it's the open document:
+-- that one is left for a later refresh to prune.
+function HackerNews:deleteDigest(path)
+    local open_file = self.ui.document and self.ui.document.file
+    if open_file and ffiUtil.realpath(open_file) == ffiUtil.realpath(path) then return end
+    FileManager:deleteFile(path, true)
+end
+
+function HackerNews:refresh()
+    NetworkMgr:runWhenOnline(function()
+        Trapper:wrap(function() self:buildDigest() end)
+    end)
+end
+
+-- Builds a digest (design §2.2). Runs in a Trapper coroutine.
+function HackerNews:buildDigest()
+    local feed = self:feed()
+    local progress -- the InfoMessage on screen; tapping it cancels the refresh
+    local function show_progress(text)
+        if progress then UIManager:close(progress) end
+        progress = InfoMessage:new{ text = text }
+        UIManager:show(progress)
+        UIManager:forceRePaint()
+    end
+
+    show_progress(T(_("HN %1: loading the story list…\n\nTap to cancel."), feed.name))
+    local result, err = digest.build{
+        source = source.new{
+            fetch = function(url) return fetch_cancellable(url, progress) end,
+            json_decode = rapidjson.decode,
+        },
+        library = self.library,
+        new_zip_writer = function() return Archiver.Writer:new{} end,
+        feed = feed,
+        count = self:getSetting("count"),
+        fetched_at = os.time(),
+        progress = function(i, n)
+            show_progress(T(_("HN %1: story %2 of %3…\n\nTap to cancel."), feed.name, i, n))
+        end,
+    }
+    UIManager:close(progress)
+
+    if err == digest.CANCELLED then
+        UIManager:show(InfoMessage:new{ text = T(_("HN %1: refresh cancelled."), feed.name), timeout = 2 })
+        return
+    elseif not result then
+        logger.warn("HackerNews: refresh failed:", err)
+        UIManager:show(InfoMessage:new{ text = T(_("HN %1: refresh failed.\n\n%2"), feed.name, tostring(err)) })
+        return
+    end
+
+    self.library:prune(feed.name, self:getSetting("keep"))
+    if FileManager.instance then
+        FileManager.instance:onRefresh() -- show the new list if the browser is on this folder
+    end
+    local ready = result.story_count == result.requested_count
+        and T(N_("HN %1: %2 story ready.", "HN %1: %2 stories ready.", result.story_count),
+            feed.name, result.story_count)
+        or T(_("HN %1: %2 of %3 stories ready."), feed.name, result.story_count, result.requested_count)
+    UIManager:show(ConfirmBox:new{
+        text = ready .. "\n" .. _("Open now?"),
+        cancel_text = _("Later"),
+        ok_text = _("Open"),
+        ok_callback = function() self:open(result.path) end,
+    })
+end
+
+return HackerNews
