@@ -255,6 +255,7 @@ Every KOReader file these come from was diffed between v2026.07.2 and the nightl
   - The nightly Linux build ran under Xvfb, driven with `xdotool`.
   - This sandbox can only reach the internet through an HTTP proxy, which LuaSocket can't use. So a local HTTPS relay with a self-signed certificate forwarded to the real APIs, and a test copy of the plugin had its endpoints pointed at it. KOReader's TLS path still ran; LuaSec doesn't verify certificates by default.
   - The digests it built were checked with epubcheck (§5).
+  - Recipe: [testing.md](testing.md).
 - **On a device (manual):** §10.
 
 ## 9. Out of scope for v1
