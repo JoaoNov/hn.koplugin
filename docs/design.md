@@ -9,7 +9,7 @@ Agreed design, 2026-10-11; updated to match the implementation, 2026-10-12. Buil
   - Run inside KOReader: nightly v2026.07.2-238 (Linux x86_64) under Xvfb, against the live APIs through a local relay (§8). The full flow works there. §10 lists what that run covered.
   - Output fidelity: built from the same recorded responses, the Lua digest matches `tools/build_digest.py`'s after XML normalization. The one difference is a prototype bug: it adds spaces around inline tags in TOC excerpts.
 - **Not verified:** anything on an e-ink device (§10).
-- **Waiting on:** the user's device check (§10) and a decision on §12.1.
+- **Waiting on:** the user's device check (§10).
 
 **Principles**
 - Simplicity, robustness and clean architecture.
@@ -280,7 +280,7 @@ Every KOReader file these come from was diffed between v2026.07.2 and the nightl
 - **Navigation:**
   - Tapping a front-page title jumps to the story, with no footnote popup; "Go back to previous location" returns.
   - TOC: stories expand to their comments, and an entry jumps to its comment. Labels are cut to one line, so long titles lose their stats.
-- **Links:** the link popup offers "Show QR code". The Article and Save to Instapaper QR codes were decoded and hold the expected URLs, but see §12.1.
+- **Links:** the link popup offers "Show QR code". The Article and Save to Instapaper QR codes were decoded and hold the expected URLs, with the limitation accepted in §12.1.
 - **Pruning:** keeps the newest N across feeds (4 digests of Top and Ask, keep 2: the two oldest Top digests went), never touches the open digest, and removes `.sdr` folders.
 - **Styling:** structural lines are no longer indented; comment paragraphs still follow the reader's style.
 
@@ -302,14 +302,9 @@ Every KOReader file these come from was diffed between v2026.07.2 and the nightl
 
 ## 12. Questions from implementation
 
-1. **Open: links reach the QR code percent-decoded.** crengine's `ldomXPointer::getHRef` runs every non-`#` link through `DecodeHTMLUrlString`, so the Instapaper link's nested `url=` arrives decoded, as `hello2?url=https://…`.
+1. **Accepted: links reach the QR code percent-decoded.** crengine's `ldomXPointer::getHRef` runs every non-`#` link through `DecodeHTMLUrlString`, so the Instapaper link's nested `url=` arrives decoded, as `hello2?url=https://…`.
    - Among 982 recent stories with over 20 points, 7 URLs (0.7%) would reach Instapaper changed. Most changes are harmless: a dropped `#fragment`, dropped tracking parameters, `%27` becoming `'`. One (`?f=true&p=272`) would save the wrong page.
-   - **Options:**
-     - (a) Accept it, as now.
-     - (b) Undo the decoding inside the EPUB by encoding the nested URL twice. It's one line, and exact in today's KOReader. But it relies on crengine decoding exactly once: it breaks if KOReader changes that, and in any other reader.
-     - (c) Build the Instapaper link when it's used. The plugin adds a "Save to Instapaper" button to KOReader's link popup through `ReaderLink:addToExternalLinkDialog`, the public hook the Wallabag plugin uses. The button encodes the link itself and shows its QR code.
-       - It works for every link, including links inside comments, and it replaces the "Save to Instapaper" link in story headers (D6). It's about 20 lines in `main.lua`.
-       - What remains: a URL whose own `%`-escapes carry meaning (e.g. `%26`) is still changed by crengine before the plugin sees it (at most 3 of the 982).
+   - Considered and declined: encoding the nested URL twice (it relies on crengine decoding exactly once), and a "Save to Instapaper" button in the link popup through `ReaderLink:addToExternalLinkDialog` (it changes D6 and adds UI code).
 2. **Done: paragraph styling.** Structural lines have `text-indent: 0` (§5). Justified text still spreads a wrapped stats line; left as is.
 3. **Accepted: epubcheck PKG-005**, from KOReader's zip writer (§5), as with KOReader's own Wikipedia EPUBs.
 4. **Kept: `tools/build_digest.py`**, as a quick way to make test digests without KOReader. It may lag behind the plugin; it already lacks the §5 indentation rule.
