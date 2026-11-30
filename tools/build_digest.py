@@ -65,7 +65,7 @@ def build_story(item, tree, thread_failed):
     ordered += [node for node in roots if node.get("id") not in set(kids)]
     comments = [c for c in (build_comment(node, author) for node in ordered) if c]
     rendered = sum(1 + c["reply_count"] for c in comments)
-    url = item.get("url")
+    url = http_url(item.get("url"))
     return {
         "id": item.get("id"),
         "title": item.get("title") or "(untitled)",
@@ -111,6 +111,11 @@ INLINE = {"i", "em", "b", "strong", "code", "a"}
 DROP_CONTENT = {"script", "style"}
 
 
+def http_url(url):
+    """`url` if it's an http(s) URL, otherwise None."""
+    return url if isinstance(url, str) and re.match(r"https?://", url, re.I) else None
+
+
 class Sanitizer(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -125,8 +130,8 @@ class Sanitizer(HTMLParser):
             self._close_all()  # blocks never nest; also ends HN's unclosed <p>
             self._open(tag, "")
         elif tag == "a":
-            href = dict(attrs).get("href") or ""
-            if re.match(r"https?://", href, re.I):
+            href = http_url(dict(attrs).get("href"))
+            if href:
                 if "a" in self.open:
                     self._close_through("a")
                 self._open("a", f' href="{html.escape(href, quote=True)}"')
