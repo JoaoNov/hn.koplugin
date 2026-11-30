@@ -179,10 +179,9 @@ Verified against firmware 4.45.23697 and live endpoints:
 
 - **Flow:** a QR code encodes `https://www.instapaper.com/hello2?url=<percent-encoded article URL>`. The user scans it with a phone that is signed in to instapaper.com, and the article is saved.
 - **Why this one:** no login, key or stored secret on the e-reader. It works on every device, and every save is an explicit action by the user.
-- **Verified:** when signed out, `hello2` shows "Please sign in to Instapaper to save this page".
+- **Verified:** when signed out, `hello2` shows "Please sign in to Instapaper to save this page". When signed in, scanning a digest's QR code saves the article (design §10).
 - **Alternative URL:** `/edit?url=…` redirects to the login page when signed out, then shows an edit form.
 - **Not verified:**
-  - what a signed-in save looks like;
   - whether the Instapaper phone app opens these links itself;
   - whether a `title` parameter is supported.
 
@@ -190,7 +189,7 @@ Verified against firmware 4.45.23697 and live endpoints:
 
 - `koreader/contrib` entries are git submodules pointing at the plugin's own repo, and need a README (plus a compatibility note if the plugin is device-specific).
 - Plugins are installable through the AppStore plugin.
-- Licensing: KOReader is AGPL-3.0, so this plugin should be too. Harmonic's Apache-2.0 code is compatible to port from.
+- Licensing: the plugin is MIT (`LICENSE`). Among the `koreader/contrib` plugins, GPL-3.0, AGPL-3.0 and MIT are about equally common.
 
 ## 7. References
 

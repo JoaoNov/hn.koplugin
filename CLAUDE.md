@@ -20,7 +20,7 @@ KOReader plugin that turns a Hacker News feed into an EPUB digest, read in KORea
   - `hackernews/entities.lua` is generated data (HTML 4.01 named references, from Python's `html.entities`).
 - `spec/`: busted tests, with recorded API responses in `spec/fixtures/`.
 - `docs/`: research, design, and testing inside KOReader.
-- `tools/`: `build_digest.py`, the Python prototype the Lua code was ported from, makes test digests without KOReader and may lag behind the plugin; `api_relay.py` serves the APIs to a desktop KOReader behind an HTTP proxy (design §8).
+- `tools/`: `build_digest.py`, the Python prototype the Lua code was ported from, makes test digests without KOReader and may lag behind the plugin; `api_relay.py` serves the APIs to a desktop KOReader behind an HTTP proxy (see `docs/testing.md`).
 
 ## Checks
 

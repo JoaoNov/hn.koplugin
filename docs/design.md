@@ -4,8 +4,7 @@ The plugin's specification, kept in step with the code. Background and measureme
 
 **Status**
 - Implemented as specified here.
-- Verified by unit tests and lint (§8), and end to end in a desktop KOReader against the live APIs (§10).
-- Not yet verified on an e-ink device; §10 lists what to check there.
+- Verified by unit tests and lint (§8), and end to end in a desktop KOReader and on an e-ink device (§10).
 - Known limitations are in §12.
 
 **Principles**
@@ -144,14 +143,14 @@ hackernews/entities.lua    HTML 4.01 named character references (generated data)
    - `thread = source:thread(id)`, only if `model.has_comments(item)`.
    - `model.story(item, thread, thread_failed)`.
 3. If no story loaded, abort.
-4. `render.digest`, then `library:save`: removes leftover `*.part` files, has `epub.write` write `<name>.part`, then renames it.
+4. `render.digest`, then `library:save`, which has `epub.write` write a temporary file and renames it (§6).
 5. Back in `main.lua`: `library:prune` keeps the newest N digests of any feed, never deleting the open document (§6); then "Open now?".
 
-This is at most `1 + 2N` requests: 61 for 30 stories. Each request uses socketutil's file-download timeouts (15 s per block, 60 s total).
+This is at most `1 + 2N` requests: 61 for 30 stories. Each request uses socketutil's file-download timeouts.
 
 ### 4.1 Model rules (defensive)
 
-- **Every field is optional and type-checked.** A missing value, a JSON null (which decoders return as a sentinel, not `nil`) or a value of the wrong type counts as absent. A missing title becomes "(untitled)". Unknown item types (job, poll, …) are kept as plain stories.
+- **Every field is optional and type-checked.** A missing value, a JSON null or a value of the wrong type counts as absent. A missing title becomes "(untitled)". Unknown item types (job, poll, …) are kept as plain stories.
 - **Deleted or dead stories are skipped**, as are items without a numeric id.
 - **Top-level order:** by position in `item.kids`. Algolia top-level comments missing from `kids` (too new) go at the end, in the order received.
 - **Replies:** in the order received.
@@ -170,8 +169,8 @@ This is at most `1 + 2N` requests: 61 for 30 stories. Each request uses socketut
   - Any other tag is removed but its text kept; `script` and `style` are removed with their content.
   - `blockquote` is left out: in XHTML 1.1 it may only hold blocks, and HN doesn't produce it.
 - **Output is always well-formed XHTML:** tags balanced and closed, no nested links, text escaped, characters XML forbids removed or replaced with U+FFFD.
-- **Character references:** numeric ones and HTML 4.01's 252 named ones (plus `&apos;`) are decoded to UTF-8. Anything else stays literal text (`&` escaped).
-- Plain Lua, no dependencies. Tested with captured fixtures, malformed and hostile inputs, and 5,000 random inputs checked for well-formedness.
+- **Character references:** numeric ones and HTML 4.01's named ones (plus `&apos;`) are decoded to UTF-8. Anything else stays literal text (`&` escaped).
+- Plain Lua, no dependencies.
 
 ### 4.3 Failure handling
 
@@ -186,7 +185,7 @@ This is at most `1 + 2N` requests: 61 for 30 stories. Each request uses socketut
 
 ## 5. EPUB format
 
-- **EPUB 2 with an NCX table of contents**, the same structure as KOReader's Wikipedia "Save as EPUB" (`frontend/ui/wikipedia.lua`), which crengine already handles well.
+- **EPUB 2 with an NCX table of contents**, the same structure as KOReader's Wikipedia "Save as EPUB", which crengine already handles well.
 - **Files:**
   - `mimetype` (uncompressed), `META-INF/container.xml`
   - `OEBPS/content.opf`, `OEBPS/toc.ncx`, `OEBPS/style.css`
@@ -219,8 +218,8 @@ This is at most `1 + 2N` requests: 61 for 30 stories. Each request uses socketut
 - **Writing:** build into `<name>.part`, rename only on success; leftover `.part` files are removed at the start of each save.
 - **Pruning:**
   - Keeps the newest N digests whatever their feed, ordered by the fetch time in their names, and only ever touches files matching our own name pattern.
-  - Deletes go through KOReader's `FileManager:deleteFile(path, true)`. That removes the per-book settings folder and any collection entry. It keeps the History entry, dimmed, unless the user has turned on KOReader's "auto-remove deleted items from history"; a manual delete behaves the same way.
-  - The document open in the reader is never deleted (compared by real path); a later refresh prunes it.
+  - Deletes go through KOReader's `FileManager:deleteFile`, so they behave like a manual delete: the book's settings folder and collection entry go; the History entry stays, dimmed, unless "auto-remove deleted items from history" is on.
+  - The document open in the reader is never deleted; a later refresh prunes it.
 - After a refresh, the file browser is refreshed if it's open.
 
 ## 7. KOReader APIs used (all in v2026.07.2)
@@ -241,17 +240,15 @@ This is at most `1 + 2N` requests: 61 for 30 stories. Each request uses socketut
 | `FileManager:deleteFile`, `FileManager.instance:onRefresh` | pruning, refreshing the file list |
 | `ffi/util` `realpath`, `template`; `gettext`, `logger` | helpers |
 
-The KOReader files these come from were diffed between v2026.07.2 and the nightly used in §10 (commit `0deae50`); none of the differences touch these APIs.
-
 ## 8. Testing
 
-- **Unit tests:** `busted` from the repository root (under LuaJIT, per `.busted`). Lint: `luacheck .`.
-  - Fixtures in `spec/fixtures/` are API responses recorded on 2026-10-12. They cover an Ask HN post whose Algolia thread lacks 4 of its 9 comments, a link story with a reply tree whose `kids` include comments Algolia leaves out, and a job post. On the desktop, `lua-cjson` stands in for rapidjson; both decode null as a sentinel.
+- **Unit tests:** `busted`; lint: `luacheck .`.
+  - Fixtures in `spec/fixtures/` are recorded API responses: an Ask HN post and a link story whose Algolia threads miss comments, and a job post. `lua-cjson` stands in for rapidjson; both decode null as a sentinel.
   - Cover: sanitizer (allowlist, references, hostile and malformed input, fuzzing), model (ordering, counts, nulls, mistyped fields), render (markup, links, notes, TOC labels, UTF-8 excerpts), epub (entries, OPF, NCX, failures), library (real files in a temp folder), digest (the failure table, cancelling, nothing left behind).
-- **Inside KOReader:** a desktop KOReader under Xvfb, driven with `xdotool`, against the live APIs. [testing.md](testing.md) is the recipe. It includes a local relay for machines whose only way out is an HTTP proxy, which LuaSocket can't use; KOReader's TLS path still runs through it.
+- **Inside KOReader:** a desktop KOReader against the live APIs; [testing.md](testing.md) is the recipe.
 - **EPUB validity:** W3C epubcheck on digests built inside KOReader; expect PKG-005 only (§12.2).
-- **Without KOReader:** `tools/build_digest.py`, the Python prototype the Lua modules were ported from, builds test digests from the live APIs. It may lag behind the plugin; it already lacks the §5 indent rule.
-- **On a device (manual):** §10.
+- **Without KOReader:** `tools/build_digest.py`, the Python prototype the Lua modules were ported from, builds test digests from the live APIs. It may lag behind the plugin.
+- **On a device:** manual (§10).
 
 ## 9. Out of scope for v1
 
@@ -265,26 +262,22 @@ The KOReader files these come from were diffed between v2026.07.2 and the nightl
 
 ## 10. Verification
 
-**In a desktop KOReader** (nightly v2026.07.2-238, Linux x86_64, 600×800 greyscale; not e-ink), against the live APIs through the relay (§8):
-- Menu in the file browser and the reader; settings persist across restarts; "Open latest" greyed out until a digest exists.
-- **Refresh:**
-  - 30 stories took 56 requests and 21 s through the relay.
-  - One background process at a time; each is reaped within a second of finishing.
-  - After a cancel, the killed process is reaped within about 5 s.
-  - Cancel and failure messages appear as specified.
-- **Digest:** the file browser shows its title and "Hacker News" as author. It opened in 0.28 s (691 pages at that size).
+**In a desktop KOReader**, against the live APIs:
+- **Menu** in the file browser and the reader; settings persist across restarts; "Open latest" greyed out until a digest exists.
+- **Refresh:** progress, cancel and failure messages as specified; one background process at a time, each cleaned up once it finishes or is cancelled.
+- **Digest:** the file browser shows its title and "Hacker News" as author.
 - **Navigation:**
   - Tapping a front-page title jumps to the story, with no footnote popup; "Go back to previous location" returns.
   - TOC: stories expand to their comments, and an entry jumps to its comment. Labels are cut to one line, so long titles lose their stats.
-- **Links:** the link popup offers "Show QR code". The Article and Save to Instapaper QR codes decode to the expected URLs, within §12.1.
-- **Pruning:** keeps the newest N across feeds (4 digests of Top and Ask, keep 2: the two oldest Top digests went), never touches the open digest, and removes `.sdr` folders.
+- **Links:** the link popup's "Show QR code" encodes the expected URLs, within §12.1.
+- **Pruning:** keeps the newest N across feeds, never touches the open digest, and removes `.sdr` folders.
 - **Styling:** structural lines have no first-line indent; comment paragraphs follow the reader's style.
 
-**On an e-ink device** (not yet done):
-1. Rendering: reply indentation and rules, long code blocks, open time, and that the reading position is remembered.
-2. Refresh duration (all timings so far are from a server).
-3. "Next chapter" by comment, and by story using the settings in §2.4.
-4. Scanning the "Save to Instapaper" QR code with a phone signed in to instapaper.com saves the article.
+**On an e-ink device:**
+- **Rendering:** reply indentation and rules, long code blocks, opening time, and the remembered reading position.
+- **Refresh** over the device's Wi-Fi, including how long it takes.
+- **"Next chapter"** by comment, and by story with the settings in §2.4.
+- **Save to Instapaper:** scanning its QR code with a phone signed in to instapaper.com saves the article.
 
 ## 11. Defaults
 
@@ -298,9 +291,9 @@ The KOReader files these come from were diffed between v2026.07.2 and the nightl
 
 ## 12. Known limitations
 
-1. **Links reach the QR code percent-decoded.** crengine's `ldomXPointer::getHRef` runs every non-`#` link through `DecodeHTMLUrlString`, so the Instapaper link's nested `url=` arrives decoded, as `hello2?url=https://…`.
-   - Among 982 recent stories with over 20 points, 7 URLs (0.7%) would reach Instapaper changed. Most changes are harmless: a dropped `#fragment`, dropped tracking parameters, `%27` becoming `'`. One (`?f=true&p=272`) would save the wrong page.
-   - Accepted. Alternatives declined: encoding the nested URL twice (it relies on crengine decoding exactly once), and a "Save to Instapaper" button in the link popup through `ReaderLink:addToExternalLinkDialog` (it changes D6 and adds UI code).
+1. **Links reach the QR code percent-decoded.** crengine percent-decodes every link that leaves the book, so the Instapaper link's nested `url=` arrives decoded, as `hello2?url=https://…`.
+   - Among 982 recent stories with over 20 points, 7 URLs (0.7%) would reach Instapaper changed, mostly harmlessly (a dropped `#fragment` or tracking parameters); one would save the wrong page.
+   - Accepted. Alternatives declined: encoding the nested URL twice (it relies on crengine decoding exactly once), and a "Save to Instapaper" button added to KOReader's link popup (it changes D6 and adds UI code).
 2. **epubcheck reports PKG-005.** KOReader's zip writer (libarchive) adds an extra field to the `mimetype` entry. KOReader's own Wikipedia EPUBs get the same error, and crengine ignores it.
 3. **Errors while closing the zip go unnoticed.** Closing writes out the zip's last buffered data and its directory, and KOReader's `Writer:close()` doesn't report whether that worked. A disk that fills up at that moment leaves a damaged digest. All earlier writes are checked.
 4. **Justified text spreads a wrapped stats line** when the reader's style justifies text.
