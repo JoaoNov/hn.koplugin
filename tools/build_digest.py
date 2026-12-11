@@ -251,7 +251,6 @@ def render_comment(comment, depth, now, out):
 
 
 def render_story(story, now):
-    target = story["url"] or HN_ITEM + str(story["id"])
     links = [f'<a href="{esc(story["url"])}">Article</a>'] if story["url"] else []
     links.append(f'<a href="{HN_ITEM}{story["id"]}">HN thread</a>')
     out = [
