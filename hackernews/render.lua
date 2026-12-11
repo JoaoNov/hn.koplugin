@@ -52,6 +52,20 @@ local function percent_encode(text)
     return (text:gsub("[^%w%-._~]", function(c) return string.format("%%%02X", c:byte()) end))
 end
 
+local function trim_base_url(base)
+    if type(base) ~= "string" then return nil end
+    base = base:match("^%s*(.-)%s*$")
+    if base == "" then return nil end
+    return (base:gsub("/+$", ""))
+end
+
+local function add_save_link(links, label, pattern, base, target_url)
+    base = trim_base_url(base)
+    if not base then return end
+    local href = pattern:format(base, percent_encode(target_url))
+    links[#links + 1] = '<a href="' .. escape(href) .. '">' .. escape(label) .. '</a>'
+end
+
 -- "arstechnica.com · 514 points · 618 comments · 13h · nickindge", escaped.
 local function story_stats(story, now)
     return escape(join({
@@ -109,15 +123,17 @@ local function render_comment(comment, depth, now, out)
     end
 end
 
-local function story_page(story, now)
+local function story_page(story, now, save_bases)
     local links = {}
     if story.url then
         links[#links + 1] = '<a href="' .. escape(story.url) .. '">Article</a>'
     end
     local thread_url = config.links.hn_item:format(story.id)
     links[#links + 1] = '<a href="' .. escape(thread_url) .. '">HN thread</a>'
-    local save_url = config.links.instapaper_save:format(percent_encode(story.url or thread_url))
-    links[#links + 1] = '<a href="' .. escape(save_url) .. '">Save to Instapaper</a>'
+    local save_target = story.url or thread_url
+    save_bases = save_bases or {}
+    add_save_link(links, "Save to Readeck", config.links.readeck_save, save_bases.readeck, save_target)
+    add_save_link(links, "Save to Karakeep", config.links.karakeep_save, save_bases.karakeep, save_target)
 
     local out = {
         '<h1 class="title">' .. escape(story.title) .. "</h1>",
@@ -200,6 +216,7 @@ pre { white-space: pre-wrap; font-size: 0.85em; }
 -- where toc entries are {label, href, children}.
 function render.digest(args)
     local feed, fetched_at, stories = args.feed, args.fetched_at, args.stories
+    local save_bases = args.save_bases
     local heading = "HN " .. feed.name
     local when = os.date("%a %d %b %Y, %H:%M", fetched_at)
     local pages = { {
@@ -208,7 +225,7 @@ function render.digest(args)
             stories, fetched_at),
     } }
     for _, story in ipairs(stories) do
-        pages[#pages + 1] = { href = story_href(story), xhtml = story_page(story, fetched_at) }
+        pages[#pages + 1] = { href = story_href(story), xhtml = story_page(story, fetched_at, save_bases) }
     end
     return {
         title = heading .. " — " .. when,

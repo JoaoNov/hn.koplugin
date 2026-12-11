@@ -2,6 +2,7 @@ local render = require("hackernews/render")
 
 local NOW = os.time{ year = 2026, month = 10, day = 11, hour = 21, min = 0 }
 local FEED = { id = "top", name = "Top" }
+local SAVE_BASES = { readeck = "https://readeck.example", karakeep = "https://karakeep.example" }
 
 local function comment(fields)
     local c = { id = 1, by = "alice", time = NOW - 2 * 3600, text_html = "Hi", is_op = false,
@@ -19,7 +20,12 @@ local function story(fields)
 end
 
 local function digest(stories)
-    return render.digest{ feed = FEED, fetched_at = NOW, stories = stories }
+    return render.digest{
+        feed = FEED,
+        fetched_at = NOW,
+        stories = stories,
+        save_bases = SAVE_BASES,
+    }
 end
 
 local function page(book, href)
@@ -63,19 +69,30 @@ describe("render.digest", function()
         contains(front, '<p class="t">2. <a href="s43.xhtml">A title</a></p><p class="m">1 point · 1 comment · 2m</p>')
     end)
 
-    it("links a story to its article, its HN thread and Instapaper", function()
+    it("links a story to its article, its HN thread, Readeck and Karakeep", function()
         local s = page(digest({ story{} }), "s42.xhtml")
         contains(s, '<p class="links"><a href="https://example.com/a?b=1&amp;c=2">Article</a> · '
             .. '<a href="https://news.ycombinator.com/item?id=42">HN thread</a> · '
-            .. '<a href="https://www.instapaper.com/hello2?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D2">'
-            .. "Save to Instapaper</a></p>")
+            .. '<a href="https://readeck.example/bookmarks/unread?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D2">'
+            .. "Save to Readeck</a> · "
+            .. '<a href="https://karakeep.example/dashboard/bookmarks?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D2">'
+            .. "Save to Karakeep</a></p>")
     end)
 
-    it("saves a text post's HN thread to Instapaper, and shows its text", function()
+    it("saves a text post's HN thread to Readeck and Karakeep, and shows its text", function()
         local s = page(digest({ story{ url = false, domain = false, text_html = "Ask<p>me" } }), "s42.xhtml")
         contains(s, '<p class="links"><a href="https://news.ycombinator.com/item?id=42">HN thread</a> · '
-            .. '<a href="https://www.instapaper.com/hello2?url=https%3A%2F%2Fnews.ycombinator.com%2Fitem%3Fid%3D42">')
+            .. '<a href="https://readeck.example/bookmarks/unread?url=https%3A%2F%2Fnews.ycombinator.com%2Fitem%3Fid%3D42">'
+            .. "Save to Readeck</a> · "
+            .. '<a href="https://karakeep.example/dashboard/bookmarks?url=https%3A%2F%2Fnews.ycombinator.com%2Fitem%3Fid%3D42">')
         contains(s, '<div class="text">Ask<p>me</p></div>')
+    end)
+
+    it("omits save links when instance URLs are not set", function()
+        local book = render.digest{ feed = FEED, fetched_at = NOW, stories = { story{} } }
+        local s = page(book, "s42.xhtml")
+        assert.is_nil(s:match("Save to Readeck"))
+        assert.is_nil(s:match("Save to Karakeep"))
     end)
 
     it("notes comments that are missing or failed to load", function()

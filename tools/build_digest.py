@@ -25,7 +25,8 @@ from html.parser import HTMLParser
 FIREBASE = "https://hacker-news.firebaseio.com/v0"
 ALGOLIA = "https://hn.algolia.com/api/v1"
 HN_ITEM = "https://news.ycombinator.com/item?id="
-INSTAPAPER_SAVE = "https://www.instapaper.com/hello2?url="
+READECK_BASE = ""  # set to e.g. https://readeck.example.com
+KARAKEEP_BASE = ""  # set to e.g. https://karakeep.example.com
 FEEDS = {"top": "Top", "best": "Best", "new": "New", "ask": "Ask", "show": "Show"}
 MAX_INDENT = 6
 TOC_EXCERPT_CHARS = 60
@@ -253,7 +254,13 @@ def render_story(story, now):
     target = story["url"] or HN_ITEM + str(story["id"])
     links = [f'<a href="{esc(story["url"])}">Article</a>'] if story["url"] else []
     links.append(f'<a href="{HN_ITEM}{story["id"]}">HN thread</a>')
-    links.append(f'<a href="{INSTAPAPER_SAVE}{esc(urllib.parse.quote(target, safe=""))}">Save to Instapaper</a>')
+    quoted = esc(urllib.parse.quote(target, safe=""))
+    if READECK_BASE:
+        base = READECK_BASE.rstrip("/")
+        links.append(f'<a href="{base}/bookmarks/unread?url={quoted}">Save to Readeck</a>')
+    if KARAKEEP_BASE:
+        base = KARAKEEP_BASE.rstrip("/")
+        links.append(f'<a href="{base}/dashboard/bookmarks?url={quoted}">Save to Karakeep</a>')
     out = [
         f'<h1 class="title">{esc(story["title"])}</h1>',
         f'<p class="m">{story_meta(story, now)}</p>',

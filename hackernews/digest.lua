@@ -54,7 +54,12 @@ function digest.build(args)
         return nil, "Couldn't load any stories" .. (last_err and ": " .. tostring(last_err) or "")
     end
 
-    local book = render.digest{ feed = args.feed, fetched_at = args.fetched_at, stories = stories }
+    local book = render.digest{
+        feed = args.feed,
+        fetched_at = args.fetched_at,
+        stories = stories,
+        save_bases = args.save_bases,
+    }
     local path, save_err = args.library:save(args.feed.name, args.fetched_at, function(temp_path)
         return epub.write(args.new_zip_writer, temp_path, book)
     end)

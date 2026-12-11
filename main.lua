@@ -11,6 +11,7 @@ local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
 local FileManager = require("apps/filemanager/filemanager")
 local InfoMessage = require("ui/widget/infomessage")
+local InputDialog = require("ui/widget/inputdialog")
 local NetworkMgr = require("ui/network/manager")
 local SpinWidget = require("ui/widget/spinwidget")
 local Trapper = require("ui/trapper")
@@ -116,6 +117,8 @@ function HackerNews:addToMainMenu(menu_items)
                     },
                     self:numberMenuItem("count", _("Stories per digest"), 1, 100),
                     self:numberMenuItem("keep", _("Digests to keep"), 1, 20),
+                    self:urlMenuItem("readeck_base", _("Readeck instance URL"), "https://readeck.example.com"),
+                    self:urlMenuItem("karakeep_base", _("Karakeep instance URL"), "https://karakeep.example.com"),
                 },
             },
         },
@@ -133,6 +136,50 @@ function HackerNews:feedMenu()
         }
     end
     return items
+end
+
+function HackerNews:urlMenuItem(key, title, hint)
+    return {
+        text_func = function()
+            local value = self:getSetting(key)
+            if value == "" or value == nil then
+                return T("%1: (not set)", title)
+            end
+            return T("%1: %2", title, value)
+        end,
+        keep_menu_open = true,
+        callback = function(touchmenu_instance)
+            UIManager:show(InputDialog:new{
+                title = title,
+                input = self:getSetting(key),
+                input_hint = hint,
+                buttons = {
+                    {
+                        text = _("Clear"),
+                        callback = function(dialog)
+                            self:saveSetting(key, "")
+                            UIManager:close(dialog)
+                            touchmenu_instance:updateItems()
+                        end,
+                    },
+                    {
+                        text = _("Cancel"),
+                        callback = function(dialog) UIManager:close(dialog) end,
+                    },
+                    {
+                        text = _("Save"),
+                        is_enter_default = true,
+                        callback = function(dialog)
+                            local value = dialog:getInputText():match("^%s*(.-)%s*$") or ""
+                            self:saveSetting(key, value)
+                            UIManager:close(dialog)
+                            touchmenu_instance:updateItems()
+                        end,
+                    },
+                },
+            })
+        end,
+    }
 end
 
 function HackerNews:numberMenuItem(key, title, min, max)
@@ -194,6 +241,10 @@ function HackerNews:buildDigest()
         new_zip_writer = function() return Archiver.Writer:new{} end,
         feed = feed,
         count = self:getSetting("count"),
+        save_bases = {
+            readeck = self:getSetting("readeck_base"),
+            karakeep = self:getSetting("karakeep_base"),
+        },
         fetched_at = os.time(),
         progress = function(i, n)
             show_progress(T(_("HN %1: story %2 of %3…\n\nTap to cancel."), feed.name, i, n))
