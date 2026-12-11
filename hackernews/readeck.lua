@@ -9,6 +9,34 @@ local function trim(s)
     return type(s) == "string" and s:match("^%s*(.-)%s*$") or ""
 end
 
+local function percent_decode(s)
+    if type(s) ~= "string" then return nil end
+    return (s:gsub("+", " "):gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+
+--- URL to send to Readeck API: the link itself, or the `url=` target inside our save-page link.
+function readeck.save_target_url(link_url, base)
+    if type(link_url) ~= "string" or link_url:match("^https?://") == nil then return nil end
+    base = trim(base):gsub("/+$", "")
+    local link_lower = link_url:lower()
+    local base_lower = base ~= "" and base:lower() or nil
+    local is_readeck_page = base_lower
+        and #link_lower >= #base_lower
+        and link_lower:sub(1, #base_lower) == base_lower
+        and link_lower:find("/bookmarks", 1, true)
+    if is_readeck_page then
+        local query = link_url:match("%?([^#]*)") or ""
+        for pair in query:gmatch("[^&]+") do
+            local key, value = pair:match("^([^=]+)=(.*)$")
+            if key == "url" and value ~= "" then
+                return percent_decode(value)
+            end
+        end
+        return nil
+    end
+    return link_url
+end
+
 local function header_value(headers, name)
     if type(headers) ~= "table" then return nil end
     local v = headers[name] or headers[name:lower()]

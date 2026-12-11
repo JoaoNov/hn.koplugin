@@ -134,16 +134,18 @@ function HackerNews:registerReadeckSave()
         return {
             text = _("Save to Readeck"),
             show_in_dialog_func = function()
-                return type(link_url) == "string" and link_url:lower():match("^https?://") ~= nil
+                return readeck.save_target_url(link_url, base) ~= nil
             end,
             callback = function()
+                local article_url = readeck.save_target_url(link_url, base)
+                if not article_url then return end
                 UIManager:close(this.external_link_dialog)
                 NetworkMgr:runWhenOnline(function()
                     Trapper:wrap(function()
                         local ok, err = readeck.save{
                             base = base,
                             token = token,
-                            url = link_url,
+                            url = article_url,
                             labels = { config.readeck_tag },
                             http_request = http_request,
                         }

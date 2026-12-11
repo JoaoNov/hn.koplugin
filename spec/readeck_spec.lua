@@ -3,6 +3,17 @@ local helpers = require("spec/helpers")
 local readeck = require("hackernews/readeck")
 
 describe("readeck", function()
+    it("save_target_url extracts the article from a Readeck save-page link", function()
+        local base = "https://rd.example"
+        local article = "https://blog.test/post?id=1"
+        local encoded = "https%3A%2F%2Fblog.test%2Fpost%3Fid%3D1"
+        local save_page = ("https://rd.example/bookmarks/unread?url=%s&labels=hacker-news"):format(encoded)
+        assert.equal(article, readeck.save_target_url(save_page, base))
+        assert.equal("https://news.ycombinator.com/item?id=1", readeck.save_target_url(
+            "https://news.ycombinator.com/item?id=1", base))
+        assert.is_nil(readeck.save_target_url(save_page:gsub("url=" .. encoded, "url="), base))
+    end)
+
     it("prepare_article_html absolutizes root-relative URLs and drops script tags", function()
         local html = readeck.prepare_article_html(
             '<p>Hi</p><script>alert(1)</script><img src="/bm/x/img.png"/>',
