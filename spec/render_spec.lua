@@ -2,8 +2,6 @@ local render = require("hackernews/render")
 
 local NOW = os.time{ year = 2026, month = 10, day = 11, hour = 21, min = 0 }
 local FEED = { id = "top", name = "Top" }
-local READECK_BASE = "https://readeck.example"
-
 local function comment(fields)
     local c = { id = 1, by = "alice", time = NOW - 2 * 3600, text_html = "Hi", is_op = false,
         reply_count = 0, replies = {} }
@@ -19,13 +17,8 @@ local function story(fields)
     return s
 end
 
-local function digest(stories, readeck_base)
-    return render.digest{
-        feed = FEED,
-        fetched_at = NOW,
-        stories = stories,
-        readeck_base = readeck_base or READECK_BASE,
-    }
+local function digest(stories)
+    return render.digest{ feed = FEED, fetched_at = NOW, stories = stories }
 end
 
 local function page(book, href)
@@ -69,31 +62,22 @@ describe("render.digest", function()
         contains(front, '<p class="t">2. <a href="s43.xhtml">A title</a></p><p class="m">1 point · 1 comment · 2m</p>')
     end)
 
-    it("links a story to its article, its HN thread and Readeck with the hacker-news label", function()
+    it("links a story to its article and HN thread", function()
         local s = page(digest({ story{} }), "s42.xhtml")
         contains(s, '<p class="links"><a href="https://example.com/a?b=1&amp;c=2">Article</a> · '
-            .. '<a href="https://news.ycombinator.com/item?id=42">HN thread</a> · '
-            .. '<a href="https://readeck.example/bookmarks/unread?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D2'
-            .. '&amp;labels=hacker-news">Save to Readeck</a></p>')
+            .. '<a href="https://news.ycombinator.com/item?id=42">HN thread</a></p>')
+        assert.is_nil(s:match("Save to Readeck"))
     end)
 
-    it("saves a text post's HN thread to Readeck, and shows its text", function()
+    it("shows a text post's body and HN thread link only", function()
         local s = page(digest({ story{ url = false, domain = false, text_html = "Ask<p>me" } }), "s42.xhtml")
-        contains(s, '<p class="links"><a href="https://news.ycombinator.com/item?id=42">HN thread</a> · '
-            .. '<a href="https://readeck.example/bookmarks/unread?url=https%3A%2F%2Fnews.ycombinator.com%2Fitem%3Fid%3D42'
-            .. '&amp;labels=hacker-news">')
+        contains(s, '<p class="links"><a href="https://news.ycombinator.com/item?id=42">HN thread</a></p>')
         contains(s, '<div class="text">Ask<p>me</p></div>')
     end)
 
     it("embeds Readeck article HTML before HN text and comments", function()
         local s = page(digest({ story{ article_html = "<p>From Readeck</p>" } }), "s42.xhtml")
         contains(s, '<div class="article"><p>From Readeck</p></div>')
-    end)
-
-    it("omits the Readeck save link when no instance URL is set", function()
-        local book = render.digest{ feed = FEED, fetched_at = NOW, stories = { story{} } }
-        local s = page(book, "s42.xhtml")
-        assert.is_nil(s:match("Save to Readeck"))
     end)
 
     it("notes comments that are missing or failed to load", function()

@@ -254,11 +254,6 @@ def render_story(story, now):
     target = story["url"] or HN_ITEM + str(story["id"])
     links = [f'<a href="{esc(story["url"])}">Article</a>'] if story["url"] else []
     links.append(f'<a href="{HN_ITEM}{story["id"]}">HN thread</a>')
-    quoted = esc(urllib.parse.quote(target, safe=""))
-    if READECK_BASE:
-        base = READECK_BASE.rstrip("/")
-        tag = esc(urllib.parse.quote(READECK_TAG, safe=""))
-        links.append(f'<a href="{base}/bookmarks/unread?url={quoted}&labels={tag}">Save to Readeck</a>')
     out = [
         f'<h1 class="title">{esc(story["title"])}</h1>',
         f'<p class="m">{story_meta(story, now)}</p>',

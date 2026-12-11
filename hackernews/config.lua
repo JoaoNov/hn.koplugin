@@ -10,8 +10,6 @@ return {
     -- Links written into the digest (design D6)
     links = {
         hn_item = "https://news.ycombinator.com/item?id=%d",
-        -- base URL, encoded article URL, encoded label (Readeck may ignore labels until supported)
-        readeck_save = "%s/bookmarks/unread?url=%s&labels=%s",
     },
     readeck_tag = "hacker-news",
     readeck_temp_tag = "hn-temp",

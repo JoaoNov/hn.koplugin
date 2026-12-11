@@ -48,27 +48,6 @@ local function excerpt(text, max_chars)
     return text
 end
 
-local function percent_encode(text)
-    return (text:gsub("[^%w%-._~]", function(c) return string.format("%%%02X", c:byte()) end))
-end
-
-local function trim_base_url(base)
-    if type(base) ~= "string" then return nil end
-    base = base:match("^%s*(.-)%s*$")
-    if base == "" then return nil end
-    return (base:gsub("/+$", ""))
-end
-
-local function add_readeck_save_link(links, base, target_url)
-    base = trim_base_url(base)
-    if not base then return end
-    local href = config.links.readeck_save:format(
-        base,
-        percent_encode(target_url),
-        percent_encode(config.readeck_tag))
-    links[#links + 1] = '<a href="' .. escape(href) .. '">Save to Readeck</a>'
-end
-
 -- "arstechnica.com · 514 points · 618 comments · 13h · nickindge", escaped.
 local function story_stats(story, now)
     return escape(join({
@@ -126,14 +105,13 @@ local function render_comment(comment, depth, now, out)
     end
 end
 
-local function story_page(story, now, readeck_base)
+local function story_page(story, now)
     local links = {}
     if story.url then
         links[#links + 1] = '<a href="' .. escape(story.url) .. '">Article</a>'
     end
     local thread_url = config.links.hn_item:format(story.id)
     links[#links + 1] = '<a href="' .. escape(thread_url) .. '">HN thread</a>'
-    add_readeck_save_link(links, readeck_base, story.url or thread_url)
 
     local out = {
         '<h1 class="title">' .. escape(story.title) .. "</h1>",
@@ -220,7 +198,6 @@ pre { white-space: pre-wrap; font-size: 0.85em; }
 -- where toc entries are {label, href, children}.
 function render.digest(args)
     local feed, fetched_at, stories = args.feed, args.fetched_at, args.stories
-    local readeck_base = args.readeck_base
     local heading = "HN " .. feed.name
     local when = os.date("%a %d %b %Y, %H:%M", fetched_at)
     local pages = { {
@@ -229,7 +206,7 @@ function render.digest(args)
             stories, fetched_at),
     } }
     for _, story in ipairs(stories) do
-        pages[#pages + 1] = { href = story_href(story), xhtml = story_page(story, fetched_at, readeck_base) }
+        pages[#pages + 1] = { href = story_href(story), xhtml = story_page(story, fetched_at) }
     end
     return {
         title = heading .. " — " .. when,

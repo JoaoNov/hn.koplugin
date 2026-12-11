@@ -5,7 +5,7 @@ Turns a Hacker News feed into an EPUB digest that you read in KOReader's own rea
 This fork ([JoaoNov/hn.koplugin](https://github.com/JoaoNov/hn.koplugin)) is based on [maxim432/hn.koplugin](https://github.com/maxim432/hn.koplugin). On top of upstream it adds:
 
 - **Readeck article embedding** during refresh (link posts get extracted article HTML in the digest)
-- **Save to Readeck** links and popup saves with the `hacker-news` label
+- **Save to Readeck** in the link popup (`hacker-news` label) when an API token is set
 - **Safer pruning** — digests that have a `.sdr` sidecar (highlights, progress) are not auto-deleted
 
 ## Install
@@ -54,7 +54,7 @@ After refresh, **Open now?** shows e.g. `Readeck: 12 articles embedded` or a hin
 
 - Tap a title on the front page to open the story; use **Go back to previous location** to return.
 - The table of contents lists stories and top-level comments.
-- On each link story: **article** block (when embedded), **Article**, **HN thread**, **Save to Readeck** (when instance URL is set).
+- On each link story: embedded **article** (when embedding succeeded), **Article**, **HN thread**.
 
 ### Readeck setup
 
@@ -62,13 +62,7 @@ After refresh, **Open now?** shows e.g. `Readeck: 12 articles embedded` or a hin
 2. Leave **Embed articles via Readeck** checked for full articles in the digest.
 3. Refresh on Wi‑Fi; allow several minutes for large story counts.
 
-**In the EPUB (QR / phone):** **Save to Readeck** link:
-
-`{your-instance}/bookmarks/unread?url=…&labels=hacker-news`
-
-Use **Show QR code** in the link popup. Readeck's web form may not apply `labels=` from the URL yet — add `hacker-news` manually if needed.
-
-**On the e-reader (API save):** Tap **Article**, **HN thread**, or the digest’s **Save to Readeck** line, then choose **Save to Readeck** in the popup. The plugin POSTs the real article URL (it reads `url=` out of Readeck form links) with `labels: ["hacker-news"]`. Needs **Readeck API token** in settings. Token is stored in KOReader settings as plain text; use a token you can revoke. **Open** / **Show QR code** on the Save link are optional if you prefer the web form on another device.
+**Save to Readeck:** Tap **Article** (or **HN thread** for text posts), then **Save to Readeck** in the link popup. POSTs to `/api/bookmarks` with `labels: ["hacker-news"]`. Needs **Readeck API token** in settings. Token is stored as plain text in KOReader settings; use a token you can revoke.
 
 ### Storage
 

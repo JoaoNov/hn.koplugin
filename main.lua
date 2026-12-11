@@ -376,7 +376,6 @@ function HackerNews:buildDigest()
         new_zip_writer = function() return Archiver.Writer:new{} end,
         feed = feed,
         count = self:getSetting("count"),
-        readeck_base = self:getSetting("readeck_base"),
         readeck_embed = readeck_embed,
         fetched_at = fetched_at,
         progress = function(i, n)
