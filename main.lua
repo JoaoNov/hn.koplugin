@@ -205,41 +205,50 @@ function HackerNews:urlMenuItem(key, title, hint)
         end,
         keep_menu_open = true,
         callback = function(touchmenu_instance)
-            UIManager:show(InputDialog:new{
+            local dialog
+            dialog = InputDialog:new{
                 title = title,
                 input = self:getSetting(key),
                 input_hint = hint,
+                -- ButtonTable expects rows of buttons, not a flat list.
                 buttons = {
                     {
-                        text = _("Clear"),
-                        callback = function(dialog)
-                            self:saveSetting(key, "")
-                            UIManager:close(dialog)
-                            if key == "readeck_base" or key == "readeck_api_token" then
-                                self:registerReadeckSave()
-                            end
-                            touchmenu_instance:updateItems()
-                        end,
-                    },
-                    {
-                        text = _("Cancel"),
-                        callback = function(dialog) UIManager:close(dialog) end,
-                    },
-                    {
-                        text = _("Save"),
-                        is_enter_default = true,
-                        callback = function(dialog)
-                            local value = dialog:getInputText():match("^%s*(.-)%s*$") or ""
-                            self:saveSetting(key, value)
-                            UIManager:close(dialog)
-                            if key == "readeck_base" or key == "readeck_api_token" then
-                                self:registerReadeckSave()
-                            end
-                            touchmenu_instance:updateItems()
-                        end,
+                        {
+                            text = _("Clear"),
+                            callback = function()
+                                self:saveSetting(key, "")
+                                UIManager:close(dialog)
+                                if key == "readeck_base" or key == "readeck_api_token" then
+                                    self:registerReadeckSave()
+                                end
+                                touchmenu_instance:updateItems()
+                            end,
+                        },
+                        {
+                            text = _("Cancel"),
+                            id = "close",
+                            callback = function()
+                                UIManager:close(dialog)
+                            end,
+                        },
+                        {
+                            text = _("Save"),
+                            is_enter_default = true,
+                            callback = function()
+                                local value = dialog:getInputText():match("^%s*(.-)%s*$") or ""
+                                self:saveSetting(key, value)
+                                UIManager:close(dialog)
+                                if key == "readeck_base" or key == "readeck_api_token" then
+                                    self:registerReadeckSave()
+                                end
+                                touchmenu_instance:updateItems()
+                            end,
+                        },
                     },
                 },
-            })
+            }
+            UIManager:show(dialog)
+            dialog:onShowKeyboard()
         end,
     }
 end
