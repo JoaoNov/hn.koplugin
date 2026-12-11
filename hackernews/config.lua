@@ -10,11 +10,10 @@ return {
     -- Links written into the digest (design D6)
     links = {
         hn_item = "https://news.ycombinator.com/item?id=%d",
-        -- %s: instance base URL (no trailing slash), %s: percent-encoded article URL
-        readeck_save = "%s/bookmarks/unread?url=%s",
-        -- Karakeep has no official hello2-style URL yet; ?url= prefills when your instance supports it
-        karakeep_save = "%s/dashboard/bookmarks?url=%s",
+        -- base URL, encoded article URL, encoded label (Readeck may ignore labels until supported)
+        readeck_save = "%s/bookmarks/unread?url=%s&labels=%s",
     },
+    readeck_tag = "hacker-news",
     -- In menu order (design D7)
     feeds = {
         { id = "top", name = "Top" },
@@ -28,6 +27,6 @@ return {
         count = 30, -- stories per digest
         keep = 10, -- digests kept, across all feeds
         readeck_base = "", -- e.g. https://readeck.example.com
-        karakeep_base = "", -- e.g. https://karakeep.example.com
+        readeck_api_token = "", -- optional: label-aware save from the link popup on the device
     },
 }

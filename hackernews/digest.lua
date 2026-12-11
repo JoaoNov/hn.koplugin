@@ -58,7 +58,7 @@ function digest.build(args)
         feed = args.feed,
         fetched_at = args.fetched_at,
         stories = stories,
-        save_bases = args.save_bases,
+        readeck_base = args.readeck_base,
     }
     local path, save_err = args.library:save(args.feed.name, args.fetched_at, function(temp_path)
         return epub.write(args.new_zip_writer, temp_path, book)

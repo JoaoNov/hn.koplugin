@@ -32,6 +32,7 @@ local T = ffiUtil.template
 local config = require("hackernews/config")
 local digest = require("hackernews/digest")
 local library = require("hackernews/library")
+local readeck = require("hackernews/readeck")
 local source = require("hackernews/source")
 
 -- HTTP GET. Returns the body, or nil and an error.
@@ -46,6 +47,13 @@ local function http_get(url)
     if not headers then return nil, tostring(code) end -- no response; `code` is the reason
     if code ~= 200 then return nil, status end
     return table.concat(sink)
+end
+
+local function http_request(request)
+    socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, socketutil.FILE_TOTAL_TIMEOUT)
+    local code, headers = socket.skip(1, http.request(request))
+    socketutil:reset_timeout()
+    return code, headers
 end
 
 -- Runs http_get in a subprocess, which a tap on `trap_widget` kills (design D9).
@@ -76,6 +84,54 @@ function HackerNews:init()
         delete_file = function(path) self:deleteDigest(path) end,
     }
     self.ui.menu:registerToMainMenu(self)
+    self:registerReadeckSave()
+end
+
+function HackerNews:readeckConfigured()
+    local base = (self:getSetting("readeck_base") or ""):match("^%s*(.-)%s*$") or ""
+    return base ~= ""
+end
+
+function HackerNews:readeckApiSaveEnabled()
+    local token = (self:getSetting("readeck_api_token") or ""):match("^%s*(.-)%s*$") or ""
+    return self:readeckConfigured() and token ~= ""
+end
+
+function HackerNews:registerReadeckSave()
+    if not self:readeckApiSaveEnabled() or not self.ui.link then return end
+    if not self.ui.link.addToExternalLinkDialog then return end
+    local base = (self:getSetting("readeck_base") or ""):match("^%s*(.-)%s*$")
+    local token = (self:getSetting("readeck_api_token") or ""):match("^%s*(.-)%s*$")
+    self.ui.link:addToExternalLinkDialog("hn_readeck", function(this, link_url)
+        return {
+            text = _("Save to Readeck"),
+            show_in_dialog_func = function()
+                return type(link_url) == "string" and link_url:lower():match("^https?://") ~= nil
+            end,
+            callback = function()
+                UIManager:close(this.external_link_dialog)
+                NetworkMgr:runWhenOnline(function()
+                    Trapper:wrap(function()
+                        local ok, err = readeck.save{
+                            base = base,
+                            token = token,
+                            url = link_url,
+                            labels = { config.readeck_tag },
+                            http_request = http_request,
+                        }
+                        if ok then
+                            UIManager:show(InfoMessage:new{
+                                text = T(_("Saved to Readeck with label %1."), config.readeck_tag),
+                                timeout = 2,
+                            })
+                        else
+                            UIManager:show(InfoMessage:new{ text = T(_("Readeck: %1"), tostring(err)) })
+                        end
+                    end)
+                end)
+            end,
+        }
+    end)
 end
 
 function HackerNews:getSetting(key)
@@ -118,7 +174,7 @@ function HackerNews:addToMainMenu(menu_items)
                     self:numberMenuItem("count", _("Stories per digest"), 1, 100),
                     self:numberMenuItem("keep", _("Digests to keep"), 1, 20),
                     self:urlMenuItem("readeck_base", _("Readeck instance URL"), "https://readeck.example.com"),
-                    self:urlMenuItem("karakeep_base", _("Karakeep instance URL"), "https://karakeep.example.com"),
+                    self:urlMenuItem("readeck_api_token", _("Readeck API token"), _("optional")),
                 },
             },
         },
@@ -159,6 +215,9 @@ function HackerNews:urlMenuItem(key, title, hint)
                         callback = function(dialog)
                             self:saveSetting(key, "")
                             UIManager:close(dialog)
+                            if key == "readeck_base" or key == "readeck_api_token" then
+                                self:registerReadeckSave()
+                            end
                             touchmenu_instance:updateItems()
                         end,
                     },
@@ -173,6 +232,9 @@ function HackerNews:urlMenuItem(key, title, hint)
                             local value = dialog:getInputText():match("^%s*(.-)%s*$") or ""
                             self:saveSetting(key, value)
                             UIManager:close(dialog)
+                            if key == "readeck_base" or key == "readeck_api_token" then
+                                self:registerReadeckSave()
+                            end
                             touchmenu_instance:updateItems()
                         end,
                     },
@@ -241,10 +303,7 @@ function HackerNews:buildDigest()
         new_zip_writer = function() return Archiver.Writer:new{} end,
         feed = feed,
         count = self:getSetting("count"),
-        save_bases = {
-            readeck = self:getSetting("readeck_base"),
-            karakeep = self:getSetting("karakeep_base"),
-        },
+        readeck_base = self:getSetting("readeck_base"),
         fetched_at = os.time(),
         progress = function(i, n)
             show_progress(T(_("HN %1: story %2 of %3…\n\nTap to cancel."), feed.name, i, n))

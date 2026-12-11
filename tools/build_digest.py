@@ -26,7 +26,7 @@ FIREBASE = "https://hacker-news.firebaseio.com/v0"
 ALGOLIA = "https://hn.algolia.com/api/v1"
 HN_ITEM = "https://news.ycombinator.com/item?id="
 READECK_BASE = ""  # set to e.g. https://readeck.example.com
-KARAKEEP_BASE = ""  # set to e.g. https://karakeep.example.com
+READECK_TAG = "hacker-news"
 FEEDS = {"top": "Top", "best": "Best", "new": "New", "ask": "Ask", "show": "Show"}
 MAX_INDENT = 6
 TOC_EXCERPT_CHARS = 60
@@ -257,10 +257,8 @@ def render_story(story, now):
     quoted = esc(urllib.parse.quote(target, safe=""))
     if READECK_BASE:
         base = READECK_BASE.rstrip("/")
-        links.append(f'<a href="{base}/bookmarks/unread?url={quoted}">Save to Readeck</a>')
-    if KARAKEEP_BASE:
-        base = KARAKEEP_BASE.rstrip("/")
-        links.append(f'<a href="{base}/dashboard/bookmarks?url={quoted}">Save to Karakeep</a>')
+        tag = esc(urllib.parse.quote(READECK_TAG, safe=""))
+        links.append(f'<a href="{base}/bookmarks/unread?url={quoted}&labels={tag}">Save to Readeck</a>')
     out = [
         f'<h1 class="title">{esc(story["title"])}</h1>',
         f'<p class="m">{story_meta(story, now)}</p>',
