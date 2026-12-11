@@ -140,6 +140,9 @@ local function story_page(story, now, readeck_base)
         '<p class="m">' .. story_stats(story, now) .. "</p>",
         '<p class="links">' .. table.concat(links, " · ") .. "</p>",
     }
+    if story.article_html then
+        out[#out + 1] = '<div class="article">' .. story.article_html .. "</div>"
+    end
     if story.text_html then
         out[#out + 1] = '<div class="text">' .. sanitize.fragment(story.text_html) .. "</div>"
     end
@@ -197,7 +200,8 @@ end
 local CSS = [[
 h1.title { font-size: 1.3em; margin: 0 0 0.3em 0; }
 p { margin: 0.3em 0; }
-.t, .m, .h, .links, .note { text-indent: 0; }
+.t, .m, .h, .links, .note, .article { text-indent: 0; }
+.article { margin: 0.8em 0 1.2em 0; }
 .m, .h { font-size: 0.85em; }
 .links { font-size: 0.9em; }
 .note { font-size: 0.9em; font-style: italic; }

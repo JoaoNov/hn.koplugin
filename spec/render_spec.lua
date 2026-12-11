@@ -46,7 +46,7 @@ describe("render.digest", function()
         assert.equal("hn-top-20261011T2100", book.identifier)
         assert.equal("2026-10-11", book.date)
         assert.truthy(book.css:find(".d6 { margin-left: 4.8em;", 1, true))
-        assert.truthy(book.css:find(".t, .m, .h, .links, .note { text-indent: 0; }", 1, true))
+        assert.truthy(book.css:find(".t, .m, .h, .links, .note, .article { text-indent: 0; }", 1, true))
     end)
 
     it("makes a front page, then a page per story in order", function()
@@ -83,6 +83,11 @@ describe("render.digest", function()
             .. '<a href="https://readeck.example/bookmarks/unread?url=https%3A%2F%2Fnews.ycombinator.com%2Fitem%3Fid%3D42'
             .. '&amp;labels=hacker-news">')
         contains(s, '<div class="text">Ask<p>me</p></div>')
+    end)
+
+    it("embeds Readeck article HTML before HN text and comments", function()
+        local s = page(digest({ story{ article_html = "<p>From Readeck</p>" } }), "s42.xhtml")
+        contains(s, '<div class="article"><p>From Readeck</p></div>')
     end)
 
     it("omits the Readeck save link when no instance URL is set", function()

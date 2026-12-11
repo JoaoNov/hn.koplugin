@@ -29,13 +29,14 @@ If the item is missing, check the folder name (`hn.koplugin`), that the three pa
   - **Stories per digest** — 1–100 (default 30)
   - **Digests to keep** — 1–20 (default 10); see [Pruning](#pruning) below
   - **Readeck instance URL** — Your self-hosted base URL, e.g. `https://readeck.example.com` (no trailing slash required)
-  - **Readeck API token** — Optional; enables **Save to Readeck** in KOReader's link popup with the `hacker-news` label applied via the API
+  - **Readeck API token** — Required for article embedding and optional for **Save to Readeck** in the link popup (`hacker-news` label)
+  - **Embed articles via Readeck** — On refresh, link posts are saved to Readeck as `hn-temp`, extracted article HTML is added to the digest, then those temporary bookmarks are deleted (needs instance URL + API token; Wi‑Fi; can take several minutes)
 
 ### Reading a digest
 
 - Tap a title on the front page to open the story; use **Go back to previous location** to return.
 - The table of contents lists stories and top-level comments.
-- On each story page: **Article** (if any), **HN thread**, and **Save to Readeck** (when an instance URL is set).
+- On each story page: embedded **article** (when embedding is enabled and Readeck succeeded), **Article** link, **HN thread**, and **Save to Readeck** (when an instance URL is set). Article images may load from your Readeck server when you are online.
 
 ### Readeck
 

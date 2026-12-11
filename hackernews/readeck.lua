@@ -1,6 +1,5 @@
 --[[
-POST /api/bookmarks on a Readeck instance (Bearer token). Used from the link popup when
-an API token is configured; the EPUB save link stays a plain https URL for QR use.
+Readeck HTTP API (Bearer token): create bookmarks, poll state, fetch article HTML, delete.
 ]]
 local rapidjson = require("rapidjson")
 
@@ -10,38 +9,130 @@ local function trim(s)
     return type(s) == "string" and s:match("^%s*(.-)%s*$") or ""
 end
 
---- POST a link bookmark. args: base, token, url, labels (array of strings).
--- `http_request` is called like socket.http (method, url, headers, source, ...).
--- Returns true, or nil and an error string.
-function readeck.save(args)
-    local base = trim(args.base):gsub("/+$", "")
-    local token = trim(args.token)
-    local url = trim(args.url)
-    if base == "" or token == "" or url == "" then
-        return nil, "Readeck is not configured"
-    end
-    local body = rapidjson.encode({
-        url = url,
-        labels = args.labels or {},
-    })
-    local sink = {}
-    local request = {
-        method = "POST",
-        url = base .. "/api/bookmarks",
-        headers = {
-            ["Content-Type"] = "application/json",
-            ["Authorization"] = "Bearer " .. token,
-            ["Content-Length"] = #body,
-        },
-        source = require("ltn12").source.string(body),
-        sink = require("ltn12").sink.table(sink),
+local function header_value(headers, name)
+    if type(headers) ~= "table" then return nil end
+    local v = headers[name] or headers[name:lower()]
+    if type(v) == "table" then v = v[1] end
+    return v
+end
+
+--- `http(method, url, body_string?)` → code, headers, response_body, err
+function readeck.client(args)
+    return {
+        base = trim(args.base):gsub("/+$", ""),
+        token = trim(args.token),
+        http = args.http,
+        decode = args.json_decode or rapidjson.decode,
     }
-    local code, headers = require("socket").skip(1, args.http_request(request))
-    if not headers then return nil, tostring(code) end
-    if code ~= 200 and code ~= 201 then
+end
+
+local function authed_json(client, method, path, body_tbl)
+    if client.base == "" or client.token == "" then
+        return nil, nil, nil, "Readeck is not configured"
+    end
+    local body_str
+    local headers = {
+        ["Authorization"] = "Bearer " .. client.token,
+        ["Accept"] = "application/json",
+    }
+    if body_tbl ~= nil then
+        body_str = rapidjson.encode(body_tbl)
+        headers["Content-Type"] = "application/json"
+        headers["Content-Length"] = tostring(#body_str)
+    end
+    return client.http(method, client.base .. path, body_str, headers)
+end
+
+--- POST /api/bookmarks → uid, or nil and error.
+function readeck.create(client, url, labels)
+    url = trim(url)
+    if url == "" then return nil, "empty url" end
+    local code, headers, _, err = authed_json(client, "POST", "/api/bookmarks", {
+        url = url,
+        labels = labels or {},
+    })
+    if err then return nil, err end
+    if code ~= 200 and code ~= 201 and code ~= 202 then
+        return nil, ("HTTP %s"):format(tostring(code))
+    end
+    local uid = header_value(headers, "bookmark-id")
+    if not uid or uid == "" then return nil, "missing bookmark-id" end
+    return uid
+end
+
+--- GET /api/bookmarks/{uid} → state name ("loading", "loaded", "error"), or nil, err.
+function readeck.state(client, uid)
+    local code, _, body, err = authed_json(client, "GET", "/api/bookmarks/" .. uid, nil)
+    if err then return nil, err end
+    if code ~= 200 then return nil, ("HTTP %s"):format(tostring(code)) end
+    local data = client.decode(body)
+    if type(data) ~= "table" then return nil, "invalid JSON" end
+    local state = data.state
+    if type(state) == "number" then
+        if state == 0 then return "loaded" end
+        if state == 1 then return "error" end
+        if state == 2 then return "loading" end
+    end
+    if type(state) == "string" then return state end
+    return nil, "unknown state"
+end
+
+--- GET /api/bookmarks/{uid}/article → HTML body, or nil, err.
+function readeck.article(client, uid)
+    local code, _, body, err = authed_json(client, "GET", "/api/bookmarks/" .. uid .. "/article", nil)
+    if err then return nil, err end
+    if code ~= 200 then return nil, ("HTTP %s"):format(tostring(code)) end
+    if body == "" then return nil, "empty article" end
+    return body
+end
+
+--- DELETE /api/bookmarks/{uid}
+function readeck.delete(client, uid)
+    local code, _, _, err = authed_json(client, "DELETE", "/api/bookmarks/" .. uid, nil)
+    if err then return nil, err end
+    if code ~= 204 and code ~= 200 then
         return nil, ("HTTP %s"):format(tostring(code))
     end
     return true
+end
+
+--- POST a link bookmark (link popup). Returns true, or nil and an error string.
+function readeck.save(args)
+    local client = readeck.client{
+        base = args.base,
+        token = args.token,
+        http = function(method, url, body_str, headers)
+            local request = {
+                method = method,
+                url = url,
+                headers = headers or {},
+            }
+            if body_str then
+                request.headers["Content-Length"] = tostring(#body_str)
+                request.source = require("ltn12").source.string(body_str)
+            end
+            local sink = {}
+            request.sink = require("ltn12").sink.table(sink)
+            local code, resp_headers = require("socket").skip(1, args.http_request(request))
+            return code, resp_headers, table.concat(sink), nil
+        end,
+    }
+    local _, err = readeck.create(client, args.url, args.labels)
+    if err then return nil, err end
+    return true
+end
+
+--- Root-relative URLs in Readeck article HTML → absolute; drop script/style blocks.
+function readeck.prepare_article_html(html, base)
+    base = trim(base):gsub("/+$", "")
+    if base == "" or type(html) ~= "string" or html == "" then return nil end
+    html = html:gsub("<script[%s>].-</script>", "")
+    html = html:gsub("<style[%s>].-</style>", "")
+    html = html:gsub('(%s)(src=")/', "%1src=\"" .. base .. "/")
+    html = html:gsub("(%s)(src=')/", "%1src='" .. base .. "/")
+    html = html:gsub('(%s)(href=")/', "%1href=\"" .. base .. "/")
+    html = html:gsub("(%s)(href=')/", "%1href='" .. base .. "/")
+    return html
 end
 
 return readeck

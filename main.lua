@@ -21,6 +21,7 @@ local ffiUtil = require("ffi/util")
 local filemanagerutil = require("apps/filemanager/filemanagerutil")
 local http = require("socket.http")
 local lfs = require("libs/libkoreader-lfs")
+local ltn12 = require("ltn12")
 local logger = require("logger")
 local rapidjson = require("rapidjson")
 local socket = require("socket")
@@ -64,6 +65,37 @@ local function fetch_cancellable(url, trap_widget)
     if not completed then return nil, digest.CANCELLED end
     if body == nil and err == nil then err = "no response" end -- the subprocess died
     return body, err
+end
+
+-- Any HTTP request in a cancellable subprocess; returns code, headers, body, or nil,nil,nil,err.
+local function fetch_request_cancellable(request, trap_widget)
+    local completed, resp, err = Trapper:dismissableRunInSubprocess(function()
+        local sink = {}
+        request.sink = socketutil.table_sink(sink)
+        socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, socketutil.FILE_TOTAL_TIMEOUT)
+        local code, headers, status = socket.skip(1, http.request(request))
+        socketutil:reset_timeout()
+        if not headers then return nil, tostring(code) end
+        return { code = code, headers = headers, body = table.concat(sink), status = status }
+    end, trap_widget)
+    if not completed then return nil, nil, nil, digest.CANCELLED end
+    if not resp then return nil, nil, nil, err or "no response" end
+    return resp.code, resp.headers, resp.body, nil
+end
+
+function HackerNews:readeckHttp(trap_widget, method, url, body_str, headers)
+    local request = { method = method, url = url, headers = headers or {} }
+    if body_str then
+        request.source = ltn12.source.string(body_str)
+        if not request.headers["Content-Length"] then
+            request.headers["Content-Length"] = tostring(#body_str)
+        end
+    end
+    return fetch_request_cancellable(request, trap_widget)
+end
+
+function HackerNews:readeckEmbedEnabled()
+    return self:readeckApiSaveEnabled() and self:getSetting("readeck_embed") == true
 end
 
 local function find_feed(id)
@@ -175,6 +207,14 @@ function HackerNews:addToMainMenu(menu_items)
                     self:numberMenuItem("keep", _("Digests to keep"), 1, 20),
                     self:urlMenuItem("readeck_base", _("Readeck instance URL"), "https://readeck.example.com"),
                     self:urlMenuItem("readeck_api_token", _("Readeck API token"), _("optional")),
+                    {
+                        text = _("Embed articles via Readeck"),
+                        enabled_func = function() return self:readeckApiSaveEnabled() end,
+                        checked_func = function() return self:getSetting("readeck_embed") end,
+                        callback = function()
+                            self:saveSetting("readeck_embed", not self:getSetting("readeck_embed"))
+                        end,
+                    },
                 },
             },
         },
@@ -303,6 +343,32 @@ function HackerNews:buildDigest()
     end
 
     show_progress(T(_("HN %1: loading the story list…\n\nTap to cancel."), feed.name))
+    local fetched_at = os.time()
+    local base = (self:getSetting("readeck_base") or ""):match("^%s*(.-)%s*$") or ""
+    local token = (self:getSetting("readeck_api_token") or ""):match("^%s*(.-)%s*$") or ""
+    local trap = progress
+    local readeck_embed
+    if self:readeckEmbedEnabled() then
+        local client = readeck.client{
+            base = base,
+            token = token,
+            json_decode = rapidjson.decode,
+            http = function(method, url, body_str, headers)
+                return self:readeckHttp(trap, method, url, body_str, headers)
+            end,
+        }
+        readeck_embed = {
+            client = client,
+            temp_label = config.readeck_temp_tag,
+            article_timeout_sec = config.readeck_article_timeout_sec,
+            global_timeout_sec = config.readeck_refresh_timeout_sec,
+            poll_interval_sec = config.readeck_poll_interval_sec,
+            progress_waiting = function(pending)
+                show_progress(T(_("HN %1: waiting for Readeck (%2 left)…\n\nTap to cancel."),
+                    feed.name, pending))
+            end,
+        }
+    end
     local result, err = digest.build{
         source = source.new{
             fetch = function(url) return fetch_cancellable(url, progress) end,
@@ -313,7 +379,8 @@ function HackerNews:buildDigest()
         feed = feed,
         count = self:getSetting("count"),
         readeck_base = self:getSetting("readeck_base"),
-        fetched_at = os.time(),
+        readeck_embed = readeck_embed,
+        fetched_at = fetched_at,
         progress = function(i, n)
             show_progress(T(_("HN %1: story %2 of %3…\n\nTap to cancel."), feed.name, i, n))
         end,

@@ -14,6 +14,10 @@ return {
         readeck_save = "%s/bookmarks/unread?url=%s&labels=%s",
     },
     readeck_tag = "hacker-news",
+    readeck_temp_tag = "hn-temp",
+    readeck_article_timeout_sec = 45,
+    readeck_refresh_timeout_sec = 15 * 60,
+    readeck_poll_interval_sec = 2,
     -- In menu order (design D7)
     feeds = {
         { id = "top", name = "Top" },
@@ -28,5 +32,6 @@ return {
         keep = 10, -- digests kept, across all feeds
         readeck_base = "", -- e.g. https://readeck.example.com
         readeck_api_token = "", -- optional: label-aware save from the link popup on the device
+        readeck_embed = true, -- fetch articles via Readeck during refresh (needs API token)
     },
 }
