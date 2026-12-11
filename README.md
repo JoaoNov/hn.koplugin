@@ -68,7 +68,7 @@ After refresh, **Open now?** shows e.g. `Readeck: 12 articles embedded` or a hin
 
 Use **Show QR code** in the link popup. Readeck's web form may not apply `labels=` from the URL yet — add `hacker-news` manually if needed.
 
-**On the e-reader (API save):** Tap **Article** or **HN thread** (not the **Save to Readeck** line in the digest—that link is for **Open** / **Show QR code** on your phone). Choose **Save to Readeck** in the popup to POST the real article URL with `labels: ["hacker-news"]`. Token is stored in KOReader settings as plain text; use a token you can revoke.
+**On the e-reader (API save):** Tap **Article**, **HN thread**, or the digest’s **Save to Readeck** line, then choose **Save to Readeck** in the popup. The plugin POSTs the real article URL (it reads `url=` out of Readeck form links) with `labels: ["hacker-news"]`. Needs **Readeck API token** in settings. Token is stored in KOReader settings as plain text; use a token you can revoke. **Open** / **Show QR code** on the Save link are optional if you prefer the web form on another device.
 
 ### Storage
 
