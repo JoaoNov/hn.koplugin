@@ -132,7 +132,7 @@ function HackerNews:registerReadeckSave()
     local token = (self:getSetting("readeck_api_token") or ""):match("^%s*(.-)%s*$")
     self.ui.link:addToExternalLinkDialog("hn_readeck", function(this, link_url)
         return {
-            text = _("Save to Readeck"),
+            text = _("Add to readeck hacker-news"),
             show_in_dialog_func = function()
                 return readeck.save_target_url(link_url, base) ~= nil
             end,

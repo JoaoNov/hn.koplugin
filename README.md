@@ -5,7 +5,7 @@ Turns a Hacker News feed into an EPUB digest that you read in KOReader's own rea
 This fork ([JoaoNov/hn.koplugin](https://github.com/JoaoNov/hn.koplugin)) is based on [maxim432/hn.koplugin](https://github.com/maxim432/hn.koplugin). On top of upstream it adds:
 
 - **Readeck article embedding** during refresh (link posts get extracted article HTML in the digest)
-- **Save to Readeck** in the link popup (`hacker-news` label) when an API token is set
+- **Add to readeck hacker-news** in the link popup when an API token is set
 - **Safer pruning** — digests that have a `.sdr` sidecar (highlights, progress) are not auto-deleted
 
 ## Install
@@ -62,7 +62,7 @@ After refresh, **Open now?** shows e.g. `Readeck: 12 articles embedded` or a hin
 2. Leave **Embed articles via Readeck** checked for full articles in the digest.
 3. Refresh on Wi‑Fi; allow several minutes for large story counts.
 
-**Save to Readeck:** Tap **Article** (or **HN thread** for text posts), then **Save to Readeck** in the link popup. POSTs to `/api/bookmarks` with `labels: ["hacker-news"]`. Needs **Readeck API token** in settings. Token is stored as plain text in KOReader settings; use a token you can revoke.
+**Add to readeck hacker-news:** Tap **Article** (or **HN thread** for text posts), then **Add to readeck hacker-news** in the link popup. POSTs to `/api/bookmarks` with `labels: ["hacker-news"]`. Needs **Readeck API token** in settings. Token is stored as plain text in KOReader settings; use a token you can revoke.
 
 ### Storage
 
