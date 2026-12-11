@@ -83,21 +83,6 @@ local function fetch_request_cancellable(request, trap_widget)
     return resp.code, resp.headers, resp.body, nil
 end
 
-function HackerNews:readeckHttp(trap_widget, method, url, body_str, headers)
-    local request = { method = method, url = url, headers = headers or {} }
-    if body_str then
-        request.source = ltn12.source.string(body_str)
-        if not request.headers["Content-Length"] then
-            request.headers["Content-Length"] = tostring(#body_str)
-        end
-    end
-    return fetch_request_cancellable(request, trap_widget)
-end
-
-function HackerNews:readeckEmbedEnabled()
-    return self:readeckApiSaveEnabled() and self:getSetting("readeck_embed") == true
-end
-
 local function find_feed(id)
     for _, feed in ipairs(config.feeds) do
         if feed.id == id then return feed end
@@ -127,6 +112,21 @@ end
 function HackerNews:readeckApiSaveEnabled()
     local token = (self:getSetting("readeck_api_token") or ""):match("^%s*(.-)%s*$") or ""
     return self:readeckConfigured() and token ~= ""
+end
+
+function HackerNews:readeckEmbedEnabled()
+    return self:readeckApiSaveEnabled() and self:getSetting("readeck_embed") == true
+end
+
+function HackerNews:readeckHttp(trap_widget, method, url, body_str, headers)
+    local request = { method = method, url = url, headers = headers or {} }
+    if body_str then
+        request.source = ltn12.source.string(body_str)
+        if not request.headers["Content-Length"] then
+            request.headers["Content-Length"] = tostring(#body_str)
+        end
+    end
+    return fetch_request_cancellable(request, trap_widget)
 end
 
 function HackerNews:registerReadeckSave()
