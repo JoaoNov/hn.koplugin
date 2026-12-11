@@ -12,6 +12,17 @@ describe("readeck", function()
         assert.truthy(html:find('src="https://rd.example/bm/x/img.png"', 1, true))
     end)
 
+    it("create reads uid from Location when bookmark-id is absent", function()
+        local client = readeck.client{
+            base = "https://rd.example",
+            token = "tok",
+            http = function()
+                return 202, { location = "https://rd.example/api/bookmarks/xyzuid99" }, "", nil
+            end,
+        }
+        assert.equal("xyzuid99", readeck.create(client, "https://article.test", { "hn-temp" }))
+    end)
+
     it("create reads bookmark-id from response headers", function()
         local client = readeck.client{
             base = "https://rd.example",

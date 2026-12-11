@@ -2,6 +2,7 @@
 During a digest refresh: batch-submit article URLs to Readeck, wait for extraction,
 attach HTML to stories, delete temporary bookmarks.
 ]]
+local logger = require("logger")
 local readeck = require("hackernews/readeck")
 local sanitize = require("hackernews/sanitize")
 
@@ -13,7 +14,7 @@ function embed.fetch_articles(client, stories, ctx, args)
     for _, story in ipairs(stories) do
         local uid = ctx.uid_by_story_id[story.id]
         if uid then
-            jobs[#jobs + 1] = { story = story, uid = uid, started = args.now }
+            jobs[#jobs + 1] = { story = story, uid = uid, started = os.time() }
         end
     end
     if #jobs == 0 then return end
@@ -63,7 +64,10 @@ function embed.queue_from_item(ctx, item)
     local id = item.id
     if not url or type(id) ~= "number" then return end
     if ctx.uid_by_story_id[id] then return end
-    local uid, _ = readeck.create(ctx.client, url, { ctx.temp_label })
+    local uid, err = readeck.create(ctx.client, url, { ctx.temp_label })
+    if not uid then
+        logger.warn("HackerNews: Readeck create failed for", url, err)
+    end
     if uid then
         ctx.uid_list[#ctx.uid_list + 1] = uid
         ctx.uid_by_story_id[id] = uid

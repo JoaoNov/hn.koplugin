@@ -67,20 +67,16 @@ local function fetch_cancellable(url, trap_widget)
     return body, err
 end
 
--- Any HTTP request in a cancellable subprocess; returns code, headers, body, or nil,nil,nil,err.
-local function fetch_request_cancellable(request, trap_widget)
-    local completed, resp, err = Trapper:dismissableRunInSubprocess(function()
-        local sink = {}
-        request.sink = socketutil.table_sink(sink)
-        socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, socketutil.FILE_TOTAL_TIMEOUT)
-        local code, headers, status = socket.skip(1, http.request(request))
-        socketutil:reset_timeout()
-        if not headers then return nil, tostring(code) end
-        return { code = code, headers = headers, body = table.concat(sink), status = status }
-    end, trap_widget)
-    if not completed then return nil, nil, nil, digest.CANCELLED end
-    if not resp then return nil, nil, nil, err or "no response" end
-    return resp.code, resp.headers, resp.body, nil
+-- Full HTTP response in the Trapper coroutine (not subprocess), so Readeck's bookmark-id
+-- and Location headers survive; returns code, headers, body, or nil,nil,nil,err.
+local function http_request_body(request)
+    local sink = {}
+    request.sink = socketutil.table_sink(sink)
+    socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, socketutil.FILE_TOTAL_TIMEOUT)
+    local code, headers, status = socket.skip(1, http.request(request))
+    socketutil:reset_timeout()
+    if not headers then return nil, nil, nil, tostring(code) end
+    return code, headers, table.concat(sink), nil
 end
 
 local function find_feed(id)
@@ -115,10 +111,10 @@ function HackerNews:readeckApiSaveEnabled()
 end
 
 function HackerNews:readeckEmbedEnabled()
-    return self:readeckApiSaveEnabled() and self:getSetting("readeck_embed") == true
+    return self:readeckApiSaveEnabled() and self:getSetting("readeck_embed") ~= false
 end
 
-function HackerNews:readeckHttp(trap_widget, method, url, body_str, headers)
+function HackerNews:readeckHttp(_trap_widget, method, url, body_str, headers)
     local request = { method = method, url = url, headers = headers or {} }
     if body_str then
         request.source = ltn12.source.string(body_str)
@@ -126,7 +122,7 @@ function HackerNews:readeckHttp(trap_widget, method, url, body_str, headers)
             request.headers["Content-Length"] = tostring(#body_str)
         end
     end
-    return fetch_request_cancellable(request, trap_widget)
+    return http_request_body(request)
 end
 
 function HackerNews:registerReadeckSave()
@@ -404,6 +400,12 @@ function HackerNews:buildDigest()
         and T(N_("HN %1: %2 story ready.", "HN %1: %2 stories ready.", result.story_count),
             feed.name, result.story_count)
         or T(_("HN %1: %2 of %3 stories ready."), feed.name, result.story_count, result.requested_count)
+    if result.article_count and result.article_count > 0 then
+        ready = ready .. "\n" .. T(N_("Readeck: %1 article embedded.",
+            "Readeck: %1 articles embedded.", result.article_count), result.article_count)
+    elseif readeck_embed then
+        ready = ready .. "\n" .. _("Readeck: no articles embedded (check URL, token, and Embed setting).")
+    end
     UIManager:show(ConfirmBox:new{
         text = ready .. "\n" .. _("Open now?"),
         cancel_text = _("Later"),

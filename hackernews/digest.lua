@@ -91,7 +91,16 @@ function digest.build(args)
     if not path then
         return finish(nil, "Couldn't save the digest: " .. tostring(save_err))
     end
-    return finish({ path = path, story_count = #stories, requested_count = #ids })
+    local article_count = 0
+    for _, story in ipairs(stories) do
+        if story.article_html then article_count = article_count + 1 end
+    end
+    return finish({
+        path = path,
+        story_count = #stories,
+        requested_count = #ids,
+        article_count = article_count,
+    })
 end
 
 return digest

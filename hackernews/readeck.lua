@@ -16,6 +16,15 @@ local function header_value(headers, name)
     return v
 end
 
+local function uid_from_headers(headers)
+    local uid = header_value(headers, "bookmark-id")
+    if uid and uid ~= "" then return uid end
+    local loc = header_value(headers, "location")
+    if type(loc) == "string" then
+        return loc:match("/api/bookmarks/([^/%?#]+)")
+    end
+end
+
 --- `http(method, url, body_string?)` → code, headers, response_body, err
 function readeck.client(args)
     return {
@@ -26,14 +35,14 @@ function readeck.client(args)
     }
 end
 
-local function authed_json(client, method, path, body_tbl)
+local function authed_request(client, method, path, body_tbl, accept)
     if client.base == "" or client.token == "" then
         return nil, nil, nil, "Readeck is not configured"
     end
     local body_str
     local headers = {
         ["Authorization"] = "Bearer " .. client.token,
-        ["Accept"] = "application/json",
+        ["Accept"] = accept or "application/json",
     }
     if body_tbl ~= nil then
         body_str = rapidjson.encode(body_tbl)
@@ -47,7 +56,7 @@ end
 function readeck.create(client, url, labels)
     url = trim(url)
     if url == "" then return nil, "empty url" end
-    local code, headers, _, err = authed_json(client, "POST", "/api/bookmarks", {
+    local code, headers, _, err = authed_request(client, "POST", "/api/bookmarks", {
         url = url,
         labels = labels or {},
     })
@@ -55,18 +64,14 @@ function readeck.create(client, url, labels)
     if code ~= 200 and code ~= 201 and code ~= 202 then
         return nil, ("HTTP %s"):format(tostring(code))
     end
-    local uid = header_value(headers, "bookmark-id")
-    if not uid or uid == "" then return nil, "missing bookmark-id" end
+    local uid = uid_from_headers(headers)
+    if not uid or uid == "" then return nil, "missing bookmark id" end
     return uid
 end
 
---- GET /api/bookmarks/{uid} → state name ("loading", "loaded", "error"), or nil, err.
-function readeck.state(client, uid)
-    local code, _, body, err = authed_json(client, "GET", "/api/bookmarks/" .. uid, nil)
-    if err then return nil, err end
-    if code ~= 200 then return nil, ("HTTP %s"):format(tostring(code)) end
-    local data = client.decode(body)
+local function parse_state(data)
     if type(data) ~= "table" then return nil, "invalid JSON" end
+    if data.loaded == true then return "loaded" end
     local state = data.state
     if type(state) == "number" then
         if state == 0 then return "loaded" end
@@ -77,9 +82,17 @@ function readeck.state(client, uid)
     return nil, "unknown state"
 end
 
+--- GET /api/bookmarks/{uid} → state name ("loading", "loaded", "error"), or nil, err.
+function readeck.state(client, uid)
+    local code, _, body, err = authed_request(client, "GET", "/api/bookmarks/" .. uid, nil)
+    if err then return nil, err end
+    if code ~= 200 then return nil, ("HTTP %s"):format(tostring(code)) end
+    return parse_state(client.decode(body))
+end
+
 --- GET /api/bookmarks/{uid}/article → HTML body, or nil, err.
 function readeck.article(client, uid)
-    local code, _, body, err = authed_json(client, "GET", "/api/bookmarks/" .. uid .. "/article", nil)
+    local code, _, body, err = authed_request(client, "GET", "/api/bookmarks/" .. uid .. "/article", nil, "text/html")
     if err then return nil, err end
     if code ~= 200 then return nil, ("HTTP %s"):format(tostring(code)) end
     if body == "" then return nil, "empty article" end
@@ -88,7 +101,7 @@ end
 
 --- DELETE /api/bookmarks/{uid}
 function readeck.delete(client, uid)
-    local code, _, _, err = authed_json(client, "DELETE", "/api/bookmarks/" .. uid, nil)
+    local code, _, _, err = authed_request(client, "DELETE", "/api/bookmarks/" .. uid, nil)
     if err then return nil, err end
     if code ~= 204 and code ~= 200 then
         return nil, ("HTTP %s"):format(tostring(code))
