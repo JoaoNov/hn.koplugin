@@ -26,14 +26,14 @@ If the item is missing, check the folder name (`hn.koplugin`), that the three pa
 
 ## Use
 
-- **Refresh: HN …** — On Wi‑Fi: loads stories and comment threads, optionally embeds articles via Readeck (see below). Tap the progress banner to cancel. When finished, the **Open now?** dialog summarizes how many stories (and articles) were included.
+- **Refresh: HN …** — On Wi‑Fi: loads stories and comment threads, optionally embeds articles via Readeck (see below). Tap the progress banner to cancel, including while it is waiting on Readeck. When finished, the **Open now?** dialog summarizes how many stories (and articles) were included. Tap outside that dialog to leave it for later.
 - **Open latest** — Opens the newest digest for the current feed (greyed out until one exists).
 - **Settings**
   - **Feed** — Top, Best, New, Ask, Show
   - **Stories per digest** — 1–100 (default 30)
   - **Digests to keep** — 1–20 (default 10); see [Pruning](#pruning)
-  - **Readeck instance URL** — Self-hosted base URL, e.g. `https://readeck.example.com`
-  - **Readeck API token** — From your Readeck instance (required for embedding and for labeled saves in the link popup)
+  - **Readeck instance URL** — Self-hosted base URL, e.g. `https://readeck.example.com`. Tap outside the dialog to cancel without saving.
+  - **Readeck API token** — From your Readeck instance (required for embedding and for labeled saves in the link popup). The menu shows "set" rather than the token. Tap outside the dialog to cancel without saving.
   - **Embed articles via Readeck** — On by default when URL and token are set; turn off for comments-only digests
 
 ### What a refresh does

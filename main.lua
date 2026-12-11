@@ -114,15 +114,21 @@ function HackerNews:readeckEmbedEnabled()
     return self:readeckApiSaveEnabled() and self:getSetting("readeck_embed") ~= false
 end
 
-function HackerNews:readeckHttp(_trap_widget, method, url, body_str, headers)
-    local request = { method = method, url = url, headers = headers or {} }
-    if body_str then
-        request.source = ltn12.source.string(body_str)
-        if not request.headers["Content-Length"] then
-            request.headers["Content-Length"] = tostring(#body_str)
+-- Same cancel rule as HN fetches (design D9): a tap on the progress message kills the request.
+-- Returns code, headers, body, or nil, nil, nil, digest.CANCELLED.
+function HackerNews:readeckHttp(trap_widget, method, url, body_str, headers)
+    local completed, code, resp_headers, body, err = Trapper:dismissableRunInSubprocess(function()
+        local request = { method = method, url = url, headers = headers or {} }
+        if body_str then
+            request.source = ltn12.source.string(body_str)
+            if not request.headers["Content-Length"] then
+                request.headers["Content-Length"] = tostring(#body_str)
+            end
         end
-    end
-    return http_request_body(request)
+        return http_request_body(request)
+    end, trap_widget)
+    if not completed then return nil, nil, nil, digest.CANCELLED end
+    return code, resp_headers, body, err
 end
 
 function HackerNews:registerReadeckSave()
@@ -142,14 +148,32 @@ function HackerNews:registerReadeckSave()
                 UIManager:close(this.external_link_dialog)
                 NetworkMgr:runWhenOnline(function()
                     Trapper:wrap(function()
+                        local progress = InfoMessage:new{
+                            text = _("Saving to Readeck…\n\nTap to cancel."),
+                        }
+                        UIManager:show(progress)
+                        UIManager:forceRePaint()
+                        local cancelled = false
                         local ok, err = readeck.save{
                             base = base,
                             token = token,
                             url = article_url,
                             labels = { config.readeck_tag },
-                            http_request = http_request,
+                            http_request = function(request)
+                                local completed, code, headers = Trapper:dismissableRunInSubprocess(function()
+                                    return http_request(request)
+                                end, progress)
+                                if not completed then
+                                    cancelled = true
+                                    return nil, nil
+                                end
+                                return code, headers
+                            end,
                         }
-                        if ok then
+                        UIManager:close(progress)
+                        if cancelled then
+                            UIManager:show(InfoMessage:new{ text = _("Readeck: save cancelled."), timeout = 2 })
+                        elseif ok then
                             UIManager:show(InfoMessage:new{
                                 text = T(_("Saved to Readeck with label %1."), config.readeck_tag),
                                 timeout = 2,
@@ -233,41 +257,38 @@ function HackerNews:feedMenu()
 end
 
 function HackerNews:urlMenuItem(key, title, hint)
+    local secret = key == "readeck_api_token"
     return {
         text_func = function()
             local value = self:getSetting(key)
             if value == "" or value == nil then
                 return T("%1: (not set)", title)
             end
+            if secret then
+                return T("%1: %2", title, _("set"))
+            end
             return T("%1: %2", title, value)
         end,
         keep_menu_open = true,
         callback = function(touchmenu_instance)
             local dialog
+            local function close_without_saving()
+                UIManager:close(dialog)
+            end
             dialog = InputDialog:new{
                 title = title,
                 input = self:getSetting(key),
                 input_hint = hint,
-                -- ButtonTable expects rows of buttons, not a flat list.
+                text_type = secret and "password" or nil,
+                -- Cancel has id "close": KOReader calls it for a tap outside the dialog
+                -- once the keyboard is hidden. The onTap below also cancels a tap that
+                -- misses both the dialog and the keyboard, same as SpinWidget.
                 buttons = {
                     {
                         {
-                            text = _("Clear"),
-                            callback = function()
-                                self:saveSetting(key, "")
-                                UIManager:close(dialog)
-                                if key == "readeck_base" or key == "readeck_api_token" then
-                                    self:registerReadeckSave()
-                                end
-                                touchmenu_instance:updateItems()
-                            end,
-                        },
-                        {
                             text = _("Cancel"),
                             id = "close",
-                            callback = function()
-                                UIManager:close(dialog)
-                            end,
+                            callback = close_without_saving,
                         },
                         {
                             text = _("Save"),
@@ -283,8 +304,33 @@ function HackerNews:urlMenuItem(key, title, hint)
                             end,
                         },
                     },
+                    {
+                        {
+                            text = _("Clear"),
+                            callback = function()
+                                self:saveSetting(key, "")
+                                UIManager:close(dialog)
+                                if key == "readeck_base" or key == "readeck_api_token" then
+                                    self:registerReadeckSave()
+                                end
+                                touchmenu_instance:updateItems()
+                            end,
+                        },
+                    },
                 },
             }
+            function dialog:onTap(arg, ges)
+                local outside_dialog = self.dialog_frame and self.dialog_frame.dimen
+                    and ges.pos:notIntersectWith(self.dialog_frame.dimen)
+                local keyboard = self._input_widget and self._input_widget.keyboard
+                local outside_keyboard = not (keyboard and keyboard.dimen)
+                    or ges.pos:notIntersectWith(keyboard.dimen)
+                if outside_dialog and outside_keyboard then
+                    self:onCloseDialog()
+                    return true
+                end
+                return InputDialog.onTap(self, arg, ges)
+            end
             UIManager:show(dialog)
             dialog:onShowKeyboard()
         end,
@@ -344,15 +390,27 @@ function HackerNews:buildDigest()
     local fetched_at = os.time()
     local base = (self:getSetting("readeck_base") or ""):match("^%s*(.-)%s*$") or ""
     local token = (self:getSetting("readeck_api_token") or ""):match("^%s*(.-)%s*$") or ""
-    local trap = progress
     local readeck_embed
     if self:readeckEmbedEnabled() then
+        -- Cleanup deletes must finish even if the user already tapped cancel.
+        local cancellable = true
         local client = readeck.client{
             base = base,
             token = token,
             json_decode = rapidjson.decode,
             http = function(method, url, body_str, headers)
-                return self:readeckHttp(trap, method, url, body_str, headers)
+                if not cancellable then
+                    local request = { method = method, url = url, headers = headers or {} }
+                    if body_str then
+                        request.source = ltn12.source.string(body_str)
+                        if not request.headers["Content-Length"] then
+                            request.headers["Content-Length"] = tostring(#body_str)
+                        end
+                    end
+                    return http_request_body(request)
+                end
+                -- `progress` is the banner currently on screen; show_progress replaces it.
+                return self:readeckHttp(progress, method, url, body_str, headers)
             end,
         }
         readeck_embed = {
@@ -361,6 +419,14 @@ function HackerNews:buildDigest()
             article_timeout_sec = config.readeck_article_timeout_sec,
             global_timeout_sec = config.readeck_refresh_timeout_sec,
             poll_interval_sec = config.readeck_poll_interval_sec,
+            before_cleanup = function() cancellable = false end,
+            wait = function(seconds)
+                local completed = Trapper:dismissableRunInSubprocess(function()
+                    socket.sleep(seconds)
+                    return "ok"
+                end, progress, true)
+                if not completed then return digest.CANCELLED end
+            end,
             progress_waiting = function(pending)
                 show_progress(T(_("HN %1: waiting for Readeck (%2 left)…\n\nTap to cancel."),
                     feed.name, pending))
