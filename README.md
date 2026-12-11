@@ -1,15 +1,19 @@
 # Hacker News for KOReader
 
-Turns a Hacker News feed into an EPUB digest that you read in KOReader's own reader, offline. The digest has a front page, one chapter per story with its comment thread, and a table of contents with every top-level comment.
+Turns a Hacker News feed into an EPUB digest that you read in KOReader's own reader. The digest has a front page, one chapter per story with its comment thread, and a table of contents with every top-level comment.
 
-This fork ([JoaoNov/hn.koplugin](https://github.com/JoaoNov/hn.koplugin)) is based on [maxim432/hn.koplugin](https://github.com/maxim432/hn.koplugin) and adds **Readeck** save links (with a `hacker-news` label), safer digest pruning when you have highlights, and fixes for the Readeck settings dialog.
+This fork ([JoaoNov/hn.koplugin](https://github.com/JoaoNov/hn.koplugin)) is based on [maxim432/hn.koplugin](https://github.com/maxim432/hn.koplugin). On top of upstream it adds:
+
+- **Readeck article embedding** during refresh (link posts get extracted article HTML in the digest)
+- **Save to Readeck** links and popup saves with the `hacker-news` label
+- **Safer pruning** — digests that have a `.sdr` sidecar (highlights, progress) are not auto-deleted
 
 ## Install
 
 Requires **KOReader v2026.07.2** or later.
 
 ```bash
-git clone https://github.com/JoaoNov/hn.koplugin.git hn.koplugin
+git clone -b readeck-karakeep-save-links https://github.com/JoaoNov/hn.koplugin.git hn.koplugin
 ```
 
 Copy the folder to KOReader's `plugins/` directory so it is named **`hn.koplugin`**. You only need `_meta.lua`, `main.lua`, and the `hackernews/` tree (`tools/`, `spec/`, and `docs/` are for development). **Restart KOReader** after copying (full quit, not just closing a book).
@@ -22,49 +26,63 @@ If the item is missing, check the folder name (`hn.koplugin`), that the three pa
 
 ## Use
 
-- **Refresh: HN …** — Downloads the story list and comment threads for the selected feed (Wi‑Fi). Tap the progress message to cancel. When finished, you can open the new digest.
+- **Refresh: HN …** — On Wi‑Fi: loads stories and comment threads, optionally embeds articles via Readeck (see below). Tap the progress banner to cancel. When finished, the **Open now?** dialog summarizes how many stories (and articles) were included.
 - **Open latest** — Opens the newest digest for the current feed (greyed out until one exists).
 - **Settings**
   - **Feed** — Top, Best, New, Ask, Show
   - **Stories per digest** — 1–100 (default 30)
-  - **Digests to keep** — 1–20 (default 10); see [Pruning](#pruning) below
-  - **Readeck instance URL** — Your self-hosted base URL, e.g. `https://readeck.example.com` (no trailing slash required)
-  - **Readeck API token** — Required for article embedding and optional for **Save to Readeck** in the link popup (`hacker-news` label)
-  - **Embed articles via Readeck** — On refresh, link posts are saved to Readeck as `hn-temp`, extracted article HTML is added to the digest, then those temporary bookmarks are deleted (needs instance URL + API token; Wi‑Fi; can take several minutes)
+  - **Digests to keep** — 1–20 (default 10); see [Pruning](#pruning)
+  - **Readeck instance URL** — Self-hosted base URL, e.g. `https://readeck.example.com`
+  - **Readeck API token** — From your Readeck instance (required for embedding and for labeled saves in the link popup)
+  - **Embed articles via Readeck** — On by default when URL and token are set; turn off for comments-only digests
+
+### What a refresh does
+
+1. **HN APIs** — Firebase story list + items, Algolia comment threads (same as upstream).
+2. **Readeck (if embedding is on)** — For each **link post** (story with an external URL):
+   - POST bookmark with label `hn-temp`
+   - Wait for Readeck extraction (progress: `waiting for Readeck (N left)…`)
+   - Inline article HTML in the story chapter
+   - DELETE the temporary bookmark on your Readeck server
+3. **Save** a new dated EPUB under `hackernews/`.
+
+**Ask / Show / text-only posts** are unchanged (HN body text only; no Readeck call). Failed extractions stay comments + **Article** link. Article images in the digest often point at your Readeck host and need Wi‑Fi to load.
+
+After refresh, **Open now?** shows e.g. `Readeck: 12 articles embedded` or a hint if embedding was enabled but nothing was inlined. You must **refresh again** to update an existing digest; old files are not patched.
 
 ### Reading a digest
 
 - Tap a title on the front page to open the story; use **Go back to previous location** to return.
 - The table of contents lists stories and top-level comments.
-- On each story page: embedded **article** (when embedding is enabled and Readeck succeeded), **Article** link, **HN thread**, and **Save to Readeck** (when an instance URL is set). Article images may load from your Readeck server when you are online.
+- On each link story: **article** block (when embedded), **Article**, **HN thread**, **Save to Readeck** (when instance URL is set).
 
-### Readeck
+### Readeck setup
 
-**In the EPUB (QR / phone):** Each story includes a **Save to Readeck** link:
+1. Set **Readeck instance URL** and **API token** in plugin settings.
+2. Leave **Embed articles via Readeck** checked for full articles in the digest.
+3. Refresh on Wi‑Fi; allow several minutes for large story counts.
+
+**In the EPUB (QR / phone):** **Save to Readeck** link:
 
 `{your-instance}/bookmarks/unread?url=…&labels=hacker-news`
 
-Scan it with **Show QR code** in the link popup. Readeck prefills the URL; confirm the save on a device where you are logged in. Readeck's web form may not apply the `labels=` query yet — add the `hacker-news` label manually on the phone if needed.
+Use **Show QR code** in the link popup. Readeck's web form may not apply `labels=` from the URL yet — add `hacker-news` manually if needed.
 
-**On the e-reader (automatic label):** Set **Readeck instance URL** and **Readeck API token** (create a token in your Readeck settings). Tap any `http(s)` link in a digest and choose **Save to Readeck** in the popup. The plugin POSTs to `/api/bookmarks` with `labels: ["hacker-news"]`. The token is stored in KOReader settings as plain text; use a token you can revoke.
+**On the e-reader:** Tap any `http(s)` link → **Save to Readeck** in the popup. POSTs to `/api/bookmarks` with `labels: ["hacker-news"]`. Token is stored in KOReader settings as plain text; use a token you can revoke.
 
 ### Storage
 
-Digests live under KOReader's data directory: `…/hackernews/`. On many Kobos: `/mnt/onboard/.adds/koreader/hackernews/`.
-
-File names look like `HN Top 2026-10-11 2100.epub` (feed name and fetch time).
+Digests: `…/hackernews/` (on many Kobos: `/mnt/onboard/.adds/koreader/hackernews/`). Names like `HN Top 2026-10-11 2100.epub`. Highlights and progress live in `<same name>.epub.sdr/` next to each file.
 
 ### Pruning
 
-After each successful refresh, the plugin deletes older digests so that roughly **Digests to keep** recent files remain (newest first, all feeds together).
+After each successful refresh, older digests are deleted until roughly **Digests to keep** recent files remain (newest first, all feeds together).
 
-**Digests with a KOReader sidecar** (`<name>.epub.sdr`, from highlights, bookmarks, or reading progress) **are never pruned**, even when they are older than the keep limit. Only digests **without** a `.sdr` folder are candidates for deletion. You can therefore keep more than N files if several old digests are annotated.
-
-The digest you currently have open is never deleted during prune (a later refresh may remove it once it is closed and has no `.sdr`).
+**Digests with a `.sdr` sidecar are never pruned**, even when they are older than the keep limit. The digest currently open in the reader is not deleted during that refresh.
 
 ## Development
 
-Design notes: [docs/design.md](docs/design.md). Desktop KOReader testing: [docs/testing.md](docs/testing.md).
+[docs/design.md](docs/design.md), [docs/testing.md](docs/testing.md).
 
 ```bash
 busted
