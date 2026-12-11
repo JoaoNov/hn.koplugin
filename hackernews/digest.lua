@@ -17,8 +17,7 @@ digest.CANCELLED = setmetatable({}, { __tostring = function() return "cancelled"
 local function load_story(source, id, readeck_ctx)
     local item, err = source:item(id)
     if not item then return nil, err end
-    local queue_err = embed.queue_from_item(readeck_ctx, item)
-    if queue_err == digest.CANCELLED then return nil, queue_err end
+    embed.queue_from_item(readeck_ctx, item)
     local thread, thread_err
     if model.has_comments(item) then
         thread, thread_err = source:thread(id)
@@ -45,9 +44,6 @@ function digest.build(args)
     end
 
     local function finish(a, b)
-        if args.readeck_embed and args.readeck_embed.before_cleanup then
-            args.readeck_embed.before_cleanup()
-        end
         cleanup_readeck(readeck_ctx)
         return a, b
     end
@@ -78,7 +74,6 @@ function digest.build(args)
             global_timeout_sec = args.readeck_embed.global_timeout_sec,
             poll_interval_sec = args.readeck_embed.poll_interval_sec,
             cancelled = digest.CANCELLED,
-            wait = args.readeck_embed.wait,
             progress = args.readeck_embed.progress_waiting,
         })
         if embed_err == digest.CANCELLED then return finish(nil, embed_err) end

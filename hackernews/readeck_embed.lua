@@ -46,12 +46,7 @@ function embed.fetch_articles(client, stories, ctx, args)
         end
         jobs = pending
         if #jobs > 0 then
-            if args.wait then
-                local waited = args.wait(args.poll_interval_sec or 2)
-                if waited == args.cancelled then return args.cancelled end
-            else
-                require("socket").sleep(args.poll_interval_sec or 2)
-            end
+            require("socket").sleep(args.poll_interval_sec or 2)
         end
     end
 end
@@ -72,7 +67,6 @@ function embed.queue_from_item(ctx, item)
     local uid, err = readeck.create(ctx.client, url, { ctx.temp_label })
     if not uid then
         logger.warn("HackerNews: Readeck create failed for", url, err)
-        return err
     end
     if uid then
         ctx.uid_list[#ctx.uid_list + 1] = uid
