@@ -57,10 +57,16 @@ function Library:latest(feed_name)
     return self:list(feed_name)[1]
 end
 
---- Deletes all but the newest `keep` digests, whatever their feed.
+local function has_sidecar(self, epub_path)
+    local mode = self.fs.attributes(epub_path .. ".sdr", "mode")
+    return mode == "directory" or mode == "file"
+end
+
+--- Deletes old digests past the newest `keep`, whatever their feed. Digests with a
+-- KOReader sidecar (`<name>.epub.sdr`, from highlights or other reader data) are kept.
 function Library:prune(keep)
     for i, path in ipairs(self:list()) do
-        if i > keep then
+        if i > keep and not has_sidecar(self, path) then
             self.delete_file(path)
         end
     end

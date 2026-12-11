@@ -11,7 +11,7 @@ Copy this folder to KOReader's `plugins/` folder as `hn.koplugin` (only `_meta.l
 **Tools → Hacker News:**
 - **Refresh: HN Top.** Downloads the stories and their comments, then offers to open the digest. Tap the progress message to cancel.
 - **Open latest.** Opens the newest digest of the selected feed.
-- **Settings:** feed (Top, Best, New, Ask, Show), stories per digest, digests to keep.
+- **Settings:** feed (Top, Best, New, Ask, Show), stories per digest, digests to keep (only prunes digests without a `.sdr` sidecar; highlighted digests are kept).
 
 **Reading a digest:**
 - Tap a title on the front page to go to the story; use "Go back to previous location" to return.
