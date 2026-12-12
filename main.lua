@@ -81,7 +81,7 @@ local function http_request_body(request)
 end
 
 local function find_feed(id)
-    for _, feed in ipairs(config.feeds) do
+    for i, feed in ipairs(config.feeds) do
         if feed.id == id then return feed end
     end
 end
@@ -228,7 +228,7 @@ function HackerNews:refreshMenuItems()
             callback = function() self:refreshFeeds(enabled) end,
         }
     end
-    for _, feed in ipairs(enabled) do
+    for i, feed in ipairs(enabled) do
         if #enabled > 1 then
             items[#items + 1] = {
                 text = T(_("HN %1"), feed.name),
@@ -307,7 +307,7 @@ end
 
 function HackerNews:feedsSettingsMenu()
     local items = {}
-    for _, feed in ipairs(config.feeds) do
+    for i, feed in ipairs(config.feeds) do
         items[#items + 1] = {
             text = feed.name,
             checked_func = function()
@@ -474,7 +474,7 @@ function HackerNews:afterSuccessfulRefresh(successes)
         return
     end
     local lines = {}
-    for _, entry in ipairs(successes) do
+    for i, entry in ipairs(successes) do
         lines[#lines + 1] = entry.ready
     end
     UIManager:show(InfoMessage:new{
@@ -486,7 +486,7 @@ end
 -- Builds one or more digests (design §2.2). Runs in a Trapper coroutine.
 function HackerNews:buildDigests(feed_list)
     local successes = {}
-    for _, feed in ipairs(feed_list) do
+    for i, feed in ipairs(feed_list) do
         local result, err, ready = self:buildDigest(feed)
         if err == digest.CANCELLED then
             UIManager:show(InfoMessage:new{ text = T(_("HN %1: refresh cancelled."), feed.name), timeout = 2 })
