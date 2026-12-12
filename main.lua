@@ -32,6 +32,7 @@ local T = ffiUtil.template
 
 local config = require("hackernews/config")
 local digest = require("hackernews/digest")
+local feeds = require("hackernews/feeds")
 local library = require("hackernews/library")
 local readeck = require("hackernews/readeck")
 local source = require("hackernews/source")
@@ -91,13 +92,21 @@ local HackerNews = WidgetContainer:extend{
 }
 
 function HackerNews:init()
+    self:reloadLibrary()
+    self.ui.menu:registerToMainMenu(self)
+    self:registerReadeckSave()
+end
+
+function HackerNews:digestDir()
+    return library.resolve_digest_dir(self:getSetting("digest_dir"), DataStorage:getFullDataDir())
+end
+
+function HackerNews:reloadLibrary()
     self.library = library.new{
-        dir = DataStorage:getFullDataDir() .. "/hackernews",
+        dir = self:digestDir(),
         fs = lfs,
         delete_file = function(path) self:deleteDigest(path) end,
     }
-    self.ui.menu:registerToMainMenu(self)
-    self:registerReadeckSave()
 end
 
 function HackerNews:readeckConfigured()
@@ -176,8 +185,63 @@ function HackerNews:saveSetting(key, value)
     G_reader_settings:saveSetting("hackernews", settings)
 end
 
-function HackerNews:feed()
-    return find_feed(self:getSetting("feed")) or find_feed(config.defaults.feed)
+function HackerNews:legacyFeedId()
+    return self:getSetting("feed")
+end
+
+function HackerNews:feedsEnabledSetting()
+    return self:getSetting("feeds_enabled")
+end
+
+function HackerNews:enabledFeeds()
+    return feeds.enabled_list(self:feedsEnabledSetting(), self:legacyFeedId())
+end
+
+function HackerNews:primaryFeed()
+    return self:enabledFeeds()[1] or find_feed(config.defaults.feed)
+end
+
+function HackerNews:refreshMenuEntry()
+    local enabled = self:enabledFeeds()
+    if #enabled == 0 then
+        return {
+            text = _("Refresh (no feeds selected)"),
+            enabled = false,
+        }
+    end
+    local items = self:refreshMenuItems()
+    if #items == 1 then
+        return items[1]
+    end
+    return {
+        text = _("Refresh"),
+        sub_item_table = items,
+    }
+end
+
+function HackerNews:refreshMenuItems()
+    local enabled = self:enabledFeeds()
+    local items = {}
+    if #enabled > 1 then
+        items[#items + 1] = {
+            text = _("All selected"),
+            callback = function() self:refreshFeeds(enabled) end,
+        }
+    end
+    for _, feed in ipairs(enabled) do
+        if #enabled > 1 then
+            items[#items + 1] = {
+                text = T(_("HN %1"), feed.name),
+                callback = function() self:refreshFeeds({ feed }) end,
+            }
+        else
+            items[#items + 1] = {
+                text_func = function() return T(_("Refresh: HN %1"), feed.name) end,
+                callback = function() self:refreshFeeds({ feed }) end,
+            }
+        end
+    end
+    return items
 end
 
 function HackerNews:addToMainMenu(menu_items)
@@ -185,24 +249,46 @@ function HackerNews:addToMainMenu(menu_items)
         text = _("Hacker News"),
         sorting_hint = "tools",
         sub_item_table = {
-            {
-                text_func = function() return T(_("Refresh: HN %1"), self:feed().name) end,
-                callback = function() self:refresh() end,
-            },
+            self:refreshMenuEntry(),
             {
                 text = _("Open latest"),
-                enabled_func = function() return self.library:latest(self:feed().name) ~= nil end,
-                callback = function() self:open(self.library:latest(self:feed().name)) end,
+                enabled_func = function()
+                    local feed = self:primaryFeed()
+                    return feed and self.library:latest(feed.name) ~= nil
+                end,
+                callback = function() self:open(self.library:latest(self:primaryFeed().name)) end,
             },
             {
                 text = _("Settings"),
                 sub_item_table = {
                     {
-                        text_func = function() return T(_("Feed: %1"), self:feed().name) end,
-                        sub_item_table = self:feedMenu(),
+                        text_func = function()
+                            local enabled = self:enabledFeeds()
+                            if #enabled == 0 then
+                                return _("Feeds: (none)")
+                            end
+                            if #enabled == #config.feeds then
+                                return _("Feeds: all")
+                            end
+                            return T(_("Feeds: %1"), feeds.summary_names(enabled))
+                        end,
+                        sub_item_table = self:feedsSettingsMenu(),
                     },
                     self:numberMenuItem("count", _("Stories per digest"), 1, 100),
                     self:numberMenuItem("keep", _("Digests to keep"), 1, 20),
+                    self:digestDirMenuItem(),
+                    {
+                        text = _("Reset digest folder to default"),
+                        enabled_func = function()
+                            local path = (self:getSetting("digest_dir") or ""):match("^%s*(.-)%s*$") or ""
+                            return path ~= ""
+                        end,
+                        callback = function(touchmenu_instance)
+                            self:saveSetting("digest_dir", "")
+                            self:reloadLibrary()
+                            touchmenu_instance:updateItems()
+                        end,
+                    },
                     self:urlMenuItem("readeck_base", _("Readeck instance URL"), "https://readeck.example.com"),
                     self:urlMenuItem("readeck_api_token", _("Readeck API token"), _("optional")),
                     {
@@ -219,14 +305,20 @@ function HackerNews:addToMainMenu(menu_items)
     }
 end
 
-function HackerNews:feedMenu()
+function HackerNews:feedsSettingsMenu()
     local items = {}
     for _, feed in ipairs(config.feeds) do
         items[#items + 1] = {
             text = feed.name,
-            radio = true,
-            checked_func = function() return self:feed() == feed end,
-            callback = function() self:saveSetting("feed", feed.id) end,
+            checked_func = function()
+                return feeds.is_enabled(self:feedsEnabledSetting(), self:legacyFeedId(), feed.id)
+            end,
+            callback = function(touchmenu_instance)
+                local on = feeds.is_enabled(self:feedsEnabledSetting(), self:legacyFeedId(), feed.id)
+                local ids = feeds.set_enabled(self:feedsEnabledSetting(), self:legacyFeedId(), feed.id, not on)
+                self:saveSetting("feeds_enabled", ids)
+                touchmenu_instance:updateItems()
+            end,
         }
     end
     return items
@@ -291,6 +383,29 @@ function HackerNews:urlMenuItem(key, title, hint)
     }
 end
 
+function HackerNews:digestDirMenuItem()
+    return {
+        text_func = function()
+            local custom = (self:getSetting("digest_dir") or ""):match("^%s*(.-)%s*$") or ""
+            local path = filemanagerutil.abbreviate(self:digestDir())
+            if custom == "" then
+                return T(_("Digest folder: %1 (default)"), path)
+            end
+            return T(_("Digest folder: %1"), path)
+        end,
+        keep_menu_open = true,
+        callback = function(touchmenu_instance)
+            require("ui/downloadmgr"):new({
+                onConfirm = function(path)
+                    self:saveSetting("digest_dir", path)
+                    self:reloadLibrary()
+                    touchmenu_instance:updateItems()
+                end,
+            }):chooseDir()
+        end,
+    }
+end
+
 function HackerNews:numberMenuItem(key, title, min, max)
     return {
         text_func = function() return T("%1: %2", title, self:getSetting(key)) end,
@@ -323,15 +438,77 @@ function HackerNews:deleteDigest(path)
     FileManager:deleteFile(path, true)
 end
 
-function HackerNews:refresh()
+function HackerNews:refreshFeeds(feed_list)
     NetworkMgr:runWhenOnline(function()
-        Trapper:wrap(function() self:buildDigest() end)
+        Trapper:wrap(function() self:buildDigests(feed_list) end)
     end)
 end
 
--- Builds a digest (design §2.2). Runs in a Trapper coroutine.
-function HackerNews:buildDigest()
-    local feed = self:feed()
+function HackerNews:refreshReadyMessage(feed, result, readeck_embed_was_on)
+    local ready = result.story_count == result.requested_count
+        and T(N_("HN %1: %2 story ready.", "HN %1: %2 stories ready.", result.story_count),
+            feed.name, result.story_count)
+        or T(_("HN %1: %2 of %3 stories ready."), feed.name, result.story_count, result.requested_count)
+    if result.article_count and result.article_count > 0 then
+        ready = ready .. "\n" .. T(N_("Readeck: %1 article embedded.",
+            "Readeck: %1 articles embedded.", result.article_count), result.article_count)
+    elseif readeck_embed_was_on then
+        ready = ready .. "\n" .. _("Readeck: no articles embedded (check URL, token, and Embed setting).")
+    end
+    return ready
+end
+
+function HackerNews:afterSuccessfulRefresh(successes)
+    self.library:prune(self:getSetting("keep"))
+    if FileManager.instance then
+        FileManager.instance:onRefresh()
+    end
+    if #successes == 1 then
+        local entry = successes[1]
+        UIManager:show(ConfirmBox:new{
+            text = entry.ready .. "\n" .. _("Open now?"),
+            cancel_text = _("Later"),
+            ok_text = _("Open"),
+            ok_callback = function() self:open(entry.result.path) end,
+        })
+        return
+    end
+    local lines = {}
+    for _, entry in ipairs(successes) do
+        lines[#lines + 1] = entry.ready
+    end
+    UIManager:show(InfoMessage:new{
+        text = table.concat(lines, "\n"),
+        timeout = 5,
+    })
+end
+
+-- Builds one or more digests (design §2.2). Runs in a Trapper coroutine.
+function HackerNews:buildDigests(feed_list)
+    local successes = {}
+    for _, feed in ipairs(feed_list) do
+        local result, err, ready = self:buildDigest(feed)
+        if err == digest.CANCELLED then
+            UIManager:show(InfoMessage:new{ text = T(_("HN %1: refresh cancelled."), feed.name), timeout = 2 })
+            if #successes > 0 then
+                self:afterSuccessfulRefresh(successes)
+            end
+            return
+        elseif not result then
+            logger.warn("HackerNews: refresh failed:", err)
+            UIManager:show(InfoMessage:new{ text = T(_("HN %1: refresh failed.\n\n%2"), feed.name, tostring(err)) })
+            if #successes > 0 then
+                self:afterSuccessfulRefresh(successes)
+            end
+            return
+        end
+        successes[#successes + 1] = { feed = feed, result = result, ready = ready }
+    end
+    self:afterSuccessfulRefresh(successes)
+end
+
+-- Builds a single digest. Returns result, err, ready_message (on success).
+function HackerNews:buildDigest(feed)
     local progress -- the InfoMessage on screen; tapping it cancels the refresh
     local function show_progress(text)
         if progress then UIManager:close(progress) end
@@ -345,8 +522,9 @@ function HackerNews:buildDigest()
     local base = (self:getSetting("readeck_base") or ""):match("^%s*(.-)%s*$") or ""
     local token = (self:getSetting("readeck_api_token") or ""):match("^%s*(.-)%s*$") or ""
     local trap = progress
+    local readeck_embed_was_on = self:readeckEmbedEnabled()
     local readeck_embed
-    if self:readeckEmbedEnabled() then
+    if readeck_embed_was_on then
         local client = readeck.client{
             base = base,
             token = token,
@@ -385,34 +563,11 @@ function HackerNews:buildDigest()
     UIManager:close(progress)
 
     if err == digest.CANCELLED then
-        UIManager:show(InfoMessage:new{ text = T(_("HN %1: refresh cancelled."), feed.name), timeout = 2 })
-        return
+        return nil, digest.CANCELLED
     elseif not result then
-        logger.warn("HackerNews: refresh failed:", err)
-        UIManager:show(InfoMessage:new{ text = T(_("HN %1: refresh failed.\n\n%2"), feed.name, tostring(err)) })
-        return
+        return nil, err
     end
-
-    self.library:prune(self:getSetting("keep"))
-    if FileManager.instance then
-        FileManager.instance:onRefresh() -- show the new list if the browser is on this folder
-    end
-    local ready = result.story_count == result.requested_count
-        and T(N_("HN %1: %2 story ready.", "HN %1: %2 stories ready.", result.story_count),
-            feed.name, result.story_count)
-        or T(_("HN %1: %2 of %3 stories ready."), feed.name, result.story_count, result.requested_count)
-    if result.article_count and result.article_count > 0 then
-        ready = ready .. "\n" .. T(N_("Readeck: %1 article embedded.",
-            "Readeck: %1 articles embedded.", result.article_count), result.article_count)
-    elseif readeck_embed then
-        ready = ready .. "\n" .. _("Readeck: no articles embedded (check URL, token, and Embed setting).")
-    end
-    UIManager:show(ConfirmBox:new{
-        text = ready .. "\n" .. _("Open now?"),
-        cancel_text = _("Later"),
-        ok_text = _("Open"),
-        ok_callback = function() self:open(result.path) end,
-    })
+    return result, nil, self:refreshReadyMessage(feed, result, readeck_embed_was_on)
 end
 
 return HackerNews

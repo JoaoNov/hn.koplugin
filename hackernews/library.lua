@@ -5,6 +5,15 @@ naming pattern, "HN <feed> <YYYY-MM-DD HHMM>.epub", where the time is the fetch 
 ]]
 local library = {}
 
+--- User-chosen folder, or `<data_dir>/hackernews` when unset.
+function library.resolve_digest_dir(user_path, data_dir)
+    local trimmed = (user_path or ""):match("^%s*(.-)%s*$") or ""
+    if trimmed == "" then
+        return data_dir .. "/hackernews"
+    end
+    return trimmed
+end
+
 local DIGEST_NAME = "^HN (.+) (%d%d%d%d%-%d%d%-%d%d %d%d%d%d)%.epub$" -- captures: feed name, time
 local PART_NAME = "^HN .+%.epub%.part$" -- left by an interrupted save
 

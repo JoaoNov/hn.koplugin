@@ -6,6 +6,18 @@ local function time(day, hour, min)
     return os.time{ year = 2026, month = 10, day = day, hour = hour, min = min }
 end
 
+describe("resolve_digest_dir", function()
+    it("uses the default under the data dir when unset", function()
+        assert.equal("/data/hackernews", library.resolve_digest_dir(nil, "/data"))
+        assert.equal("/data/hackernews", library.resolve_digest_dir("", "/data"))
+        assert.equal("/data/hackernews", library.resolve_digest_dir("  ", "/data"))
+    end)
+
+    it("uses a trimmed custom path", function()
+        assert.equal("/books/hn", library.resolve_digest_dir("  /books/hn  ", "/data"))
+    end)
+end)
+
 describe("library", function()
     local dir, deleted, lib
 

@@ -28,6 +28,7 @@ return {
         feed = "top",
         count = 30, -- stories per digest
         keep = 10, -- digests kept, across all feeds
+        digest_dir = "", -- empty: DataStorage/.../hackernews
         readeck_base = "", -- e.g. https://readeck.example.com
         readeck_api_token = "", -- optional: label-aware save from the link popup on the device
         readeck_embed = true, -- fetch articles via Readeck during refresh (needs API token)
