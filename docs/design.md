@@ -28,7 +28,7 @@ The plugin's specification, kept in step with the code. Background and measureme
 | D9 | **Requests run one at a time, each in a cancellable background process** (`Trapper:dismissableRunInSubprocess`), with progress shown between requests. All file writing happens in the main process. | Uses only APIs that are in stable KOReader. The UI stays responsive and a cancel takes effect immediately. A cancel kills the background process with no chance to clean up, so it must never be the one writing files. |
 | D10 | **When done, ask "Open now?"** | Never yanks the user out of a book they're reading. |
 | D11 | **Table of contents:** level 1 = stories with HN stats, level 2 = top-level comments. | Jump list per story; "next chapter" can step through stories or comments. |
-| D12 | **Files go in `<KOReader data dir>/hackernews/`.** | Same convention as newsdownloader; on Kobo, kept out of the device's own library. |
+| D12 | **Files go in `<KOReader data dir>/_hackernews/`.** | Leading underscore keeps the folder apart in listings; on Kobo, kept out of the device's own library. |
 | D13 | **Target KOReader v2026.07.2 or later. No master-only APIs** (e.g. `httpasync`). | Stability. |
 
 ## 2. User experience
@@ -213,7 +213,7 @@ This is at most `1 + 2N` requests: 61 for 30 stories. Each request uses socketut
 
 ## 6. Files on disk
 
-- **Folder:** `DataStorage:getFullDataDir() .. "/hackernews"`, created on demand.
+- **Folder:** `DataStorage:getFullDataDir() .. "/_hackernews"` (or user setting), created on demand.
 - **File name:** `HN Top 2026-10-11 2100.epub`. Sorts by date and has no colons, so it's safe on FAT filesystems. Two refreshes in the same minute produce the same name; the second replaces the first.
 - **Writing:** build into `<name>.part`, rename only on success; leftover `.part` files are removed at the start of each save.
 - **Pruning:**

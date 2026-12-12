@@ -3,13 +3,15 @@ The digest files on disk (design §6): naming, saving through a temporary file, 
 the latest digest of a feed and pruning old ones. Only touches files that match its own
 naming pattern, "HN <feed> <YYYY-MM-DD HHMM>.epub", where the time is the fetch time.
 ]]
+local config = require("hackernews/config")
+
 local library = {}
 
---- User-chosen folder, or `<data_dir>/hackernews` when unset.
+--- User-chosen folder, or `<data_dir>/<default_digest_subdir>` when unset.
 function library.resolve_digest_dir(user_path, data_dir)
     local trimmed = (user_path or ""):match("^%s*(.-)%s*$") or ""
     if trimmed == "" then
-        return data_dir .. "/hackernews"
+        return data_dir .. "/" .. config.default_digest_subdir
     end
     return trimmed
 end

@@ -19,7 +19,7 @@ How to run the plugin in a desktop KOReader on a headless Linux machine, such as
 5. **Run:**
    - `Xvfb :99 -screen 0 600x800x24`
    - `env DISPLAY=:99 HOME=<scratch home> EMULATE_READER_W=600 EMULATE_READER_H=800 EMULATE_BW_SCREEN=1 bin/koreader <books folder>`
-   - KOReader's data folder is then `$HOME/.config/koreader`. Digests go in `hackernews/`, settings in `settings.reader.lua` under `"hackernews"`, and the log goes to stdout.
+   - KOReader's data folder is then `$HOME/.config/koreader`. Digests go in `_hackernews/`, settings in `settings.reader.lua` under `"hackernews"`, and the log goes to stdout.
 
 ## Driving it
 

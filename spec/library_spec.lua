@@ -8,9 +8,9 @@ end
 
 describe("resolve_digest_dir", function()
     it("uses the default under the data dir when unset", function()
-        assert.equal("/data/hackernews", library.resolve_digest_dir(nil, "/data"))
-        assert.equal("/data/hackernews", library.resolve_digest_dir("", "/data"))
-        assert.equal("/data/hackernews", library.resolve_digest_dir("  ", "/data"))
+        assert.equal("/data/_hackernews", library.resolve_digest_dir(nil, "/data"))
+        assert.equal("/data/_hackernews", library.resolve_digest_dir("", "/data"))
+        assert.equal("/data/_hackernews", library.resolve_digest_dir("  ", "/data"))
     end)
 
     it("uses a trimmed custom path", function()

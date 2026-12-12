@@ -34,7 +34,7 @@ If the item is missing, check the folder name (`hn.koplugin`), that the three pa
   - **Feeds** — Checkboxes for Top, Best, New, Ask, Show (at least one must stay on). Replaces the old single-feed setting; your previous choice is migrated automatically.
   - **Stories per digest** — 1–100 (default 30)
   - **Digests to keep** — 1–20 (default 10); see [Pruning](#pruning)
-  - **Digest folder** — Choose where EPUB digests are saved (same folder picker as other KOReader plugins). Default is `…/hackernews/` under KOReader’s data directory. **Reset digest folder to default** clears a custom path (existing files stay where they are).
+  - **Digest folder** — Choose where EPUB digests are saved (same folder picker as other KOReader plugins). Default is `…/_hackernews/` under KOReader’s data directory (leading underscore keeps the folder sorted apart in file listings). **Reset digest folder to default** clears a custom path (existing files stay where they are).
   - **Readeck instance URL** — Self-hosted base URL, e.g. `https://readeck.example.com`
   - **Readeck API token** — From your Readeck instance (required for embedding and for labeled saves in the link popup)
   - **Embed articles via Readeck** — On by default when URL and token are set; turn off for comments-only digests
@@ -47,7 +47,7 @@ If the item is missing, check the folder name (`hn.koplugin`), that the three pa
    - Wait for Readeck extraction (progress: `waiting for Readeck (N left)…`)
    - Inline article HTML in the story chapter
    - DELETE the temporary bookmark on your Readeck server
-3. **Save** a new dated EPUB under your digest folder (default `hackernews/`).
+3. **Save** a new dated EPUB under your digest folder (default `_hackernews/`).
 
 **Ask / Show / text-only posts** are unchanged (HN body text only; no Readeck call). Failed extractions stay comments + **Article** link. Article images in the digest often point at your Readeck host and need Wi‑Fi to load.
 
@@ -69,7 +69,7 @@ After refresh, **Open now?** shows e.g. `Readeck: 12 articles embedded` or a hin
 
 ### Storage
 
-Digests live in **Settings → Digest folder** (default `…/hackernews/`, on many Kobos `/mnt/onboard/.adds/koreader/hackernews/`). Names like `HN Top 2026-10-11 2100.epub`. Highlights and progress live in `<same name>.epub.sdr/` next to each file. Changing the folder does not move old digests; refresh writes to the new location from then on.
+Digests live in **Settings → Digest folder** (default `…/_hackernews/`, on many Kobos `/mnt/onboard/.adds/koreader/_hackernews/`). Names like `HN Top 2026-10-11 2100.epub`. Highlights and progress live in `<same name>.epub.sdr/` next to each file. Changing the folder does not move old digests; refresh writes to the new location from then on. If you used the old default `hackernews/`, move those files or set **Digest folder** to that path.
 
 ### Pruning
 
