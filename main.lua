@@ -201,26 +201,16 @@ function HackerNews:primaryFeed()
     return self:enabledFeeds()[1] or find_feed(config.defaults.feed)
 end
 
-function HackerNews:refreshMenuEntry()
+function HackerNews:refreshMenuItems()
     local enabled = self:enabledFeeds()
     if #enabled == 0 then
         return {
-            text = _("Refresh (no feeds selected)"),
-            enabled = false,
+            {
+                text = _("No feeds selected"),
+                enabled = false,
+            },
         }
     end
-    local items = self:refreshMenuItems()
-    if #items == 1 then
-        return items[1]
-    end
-    return {
-        text = _("Refresh"),
-        sub_item_table = items,
-    }
-end
-
-function HackerNews:refreshMenuItems()
-    local enabled = self:enabledFeeds()
     local items = {}
     if #enabled > 1 then
         items[#items + 1] = {
@@ -229,17 +219,10 @@ function HackerNews:refreshMenuItems()
         }
     end
     for i, feed in ipairs(enabled) do
-        if #enabled > 1 then
-            items[#items + 1] = {
-                text = T(_("HN %1"), feed.name),
-                callback = function() self:refreshFeeds({ feed }) end,
-            }
-        else
-            items[#items + 1] = {
-                text_func = function() return T(_("Refresh: HN %1"), feed.name) end,
-                callback = function() self:refreshFeeds({ feed }) end,
-            }
-        end
+        items[#items + 1] = {
+            text = T(_("HN %1"), feed.name),
+            callback = function() self:refreshFeeds({ feed }) end,
+        }
     end
     return items
 end
@@ -249,7 +232,12 @@ function HackerNews:addToMainMenu(menu_items)
         text = _("Hacker News"),
         sorting_hint = "tools",
         sub_item_table = {
-            self:refreshMenuEntry(),
+            {
+                text = _("Refresh"),
+                sub_item_table_func = function()
+                    return self:refreshMenuItems()
+                end,
+            },
             {
                 text = _("Open latest"),
                 enabled_func = function()
@@ -272,7 +260,9 @@ function HackerNews:addToMainMenu(menu_items)
                             end
                             return T(_("Feeds: %1"), feeds.summary_names(enabled))
                         end,
-                        sub_item_table = self:feedsSettingsMenu(),
+                        sub_item_table_func = function()
+                            return self:feedsSettingsMenu()
+                        end,
                     },
                     self:numberMenuItem("count", _("Stories per digest"), 1, 100),
                     self:numberMenuItem("keep", _("Digests to keep"), 1, 20),

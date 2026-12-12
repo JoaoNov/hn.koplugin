@@ -28,7 +28,7 @@ If the item is missing, check the folder name (`hn.koplugin`), that the three pa
 
 ## Use
 
-- **Refresh** — With one feed enabled: **Refresh: HN …**. With several: a **Refresh** submenu with **All selected** (runs each enabled feed in order) and one entry per feed. Tap the progress banner to cancel. A single-feed refresh ends with **Open now?**; refreshing all selected shows a short summary for each feed.
+- **Refresh** — Opens a submenu (rebuilt each time from your feed checkboxes): **All selected** when more than one feed is on, plus **HN Top** / **HN Best** / … for a single feed. Tap the progress banner to cancel. One feed ends with **Open now?**; **All selected** shows a short summary per feed.
 - **Open latest** — Opens the newest digest for the first enabled feed (menu order: Top, Best, New, Ask, Show).
 - **Settings**
   - **Feeds** — Checkboxes for Top, Best, New, Ask, Show (at least one must stay on). Replaces the old single-feed setting; your previous choice is migrated automatically.
